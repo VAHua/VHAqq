@@ -4,7 +4,7 @@
 同一个 APK 既是 **独立 App**（不装模块也能打开预览界面），也是 **LSPosed 模块**（在 QQ 进程内挂载自写 Compose 界面，数据来自 QQ 内核 / QRoute）。
 
 > 模块 ID / 包名：`io.github.vahuaer.vahqq`
-> 当前版本：`0.9.7`（versionCode `23`）
+> 当前版本：`0.9.8`（versionCode `24`）
 > 宿主基线：QQ **9.3.75**（实测环境 Android 14+ / LSPosed，libxposed API 102）
 
 ---
@@ -42,6 +42,7 @@
 - 修复「xxx加入了群聊」等 JSON 灰条显示为「[系统消息]」的问题（直接解析 `JsonGrayTipElement.jsonStr` 的 items）。
 - 修复 QQ 邮箱提醒（`com.tencent.template.public` / mail）卡片点击打不开的问题，并补全更多卡片跳转字段。
 - 重绘应用图标：紫蓝渐变背景 + 白色聊天气泡 + VH 字母（自适应图标 / 单色主题图标 / 启动页图标同步更新）。
+- 图片查看器历史上拉/完整列表改走聊天页同款 `loadOlderMessages` 分页链路，并同时收集历史**视频**；左右滑动与「聊天图片与视频」九宫格均包含图片与视频，视频页可点击播放。
 - 应用包名改为 `io.github.vahuaer.vahqq`，模块名改为 **VHAqq**。
 
 ---
@@ -62,7 +63,7 @@
 ## 安装与启用
 
 1. 设备已 root 并安装 **LSPosed**（libxposed API 102）。
-2. 安装 `VHAqq-v0.9.7.apk`（或从 Releases 下载）。
+2. 安装 `VHAqq-v0.9.8.apk`（或从 Releases 下载）。
 3. 打开 LSPosed → 模块 → 勾选 **VHAqq** → **作用域只勾 `QQ`（`com.tencent.mobileqq`）** → 启用模块。
 4. **强制停止 QQ 并重新打开**：
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,10 +34,13 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -84,6 +89,7 @@ import io.github.vahuaer.vahqq.ui.UiMode
 import io.github.vahuaer.vahqq.ui.component.AnimatedOrStaticImage
 import io.github.vahuaer.vahqq.ui.component.rememberLocalImage
 import io.github.vahuaer.vahqq.ui.navigation3.LocalNavigator
+import io.github.vahuaer.vahqq.ui.navigation3.Route
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -102,7 +108,7 @@ private const val ViewerBaseMaxSide = 2560
 /** 放大后区域解码的像素上限（再大就继续按 2 的幂降采样，避免 OOM）。 */
 private const val ViewerRegionMaxPixels = 24_000_000L
 
-/** 聊天图片查看器的一张图片（当前会话内所有可左右切换的图片）。 */
+/** 聊天图片/视频查看器的一项（当前会话内所有可左右切换的图片与视频）。 */
 internal data class ChatGalleryImage(
     val imagePath: String,
     val chatId: String,
@@ -110,6 +116,9 @@ internal data class ChatGalleryImage(
     val elementId: Long,
     val width: Int = 0,
     val height: Int = 0,
+    /** true=视频（imagePath 为视频封面缩略图，videoPath 为视频文件路径）。 */
+    val isVideo: Boolean = false,
+    val videoPath: String = "",
 )
 
 /** 当前会话的图片列表快照：聊天页加载完消息后写入，查看器读取用于左右滑动 / 九宫格。 */
@@ -192,17 +201,34 @@ fun ChatImageScreen(
         if (history.isEmpty()) return@LaunchedEffect
         val older = ArrayList<ChatGalleryImage>()
         history.forEach { message ->
-            if (message.type == ChatMessageType.IMAGE && !message.isEmojiImage) {
-                older.add(
-                    ChatGalleryImage(
-                        imagePath = message.imagePath.orEmpty(),
-                        chatId = chatId,
-                        msgId = message.msgId,
-                        elementId = message.elementId,
-                        width = message.imageWidth,
-                        height = message.imageHeight,
-                    ),
-                )
+            when (message.type) {
+                ChatMessageType.IMAGE -> if (!message.isEmojiImage) {
+                    older.add(
+                        ChatGalleryImage(
+                            imagePath = message.imagePath.orEmpty(),
+                            chatId = chatId,
+                            msgId = message.msgId,
+                            elementId = message.elementId,
+                            width = message.imageWidth,
+                            height = message.imageHeight,
+                        ),
+                    )
+                }
+                ChatMessageType.VIDEO -> {
+                    older.add(
+                        ChatGalleryImage(
+                            imagePath = message.videoThumbPath.orEmpty(),
+                            chatId = chatId,
+                            msgId = message.msgId,
+                            elementId = message.elementId,
+                            width = message.imageWidth,
+                            height = message.imageHeight,
+                            isVideo = true,
+                            videoPath = message.videoPath.orEmpty(),
+                        ),
+                    )
+                }
+                else -> Unit
             }
             message.parts.forEach { part ->
                 if (part.kind == ChatPartKind.IMAGE && !part.emojiImage) {
@@ -221,10 +247,13 @@ fun ChatImageScreen(
         }
         if (older.isEmpty()) return@LaunchedEffect
         val current = galleryItems.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
-        fun keyOf(item: ChatGalleryImage): String =
-            if (item.msgId != 0L) "${item.msgId}:${item.elementId}" else "path:${item.imagePath}"
+        fun keyOf(item: ChatGalleryImage): String = when {
+            item.msgId != 0L -> (if (item.isVideo) "v:" else "i:") + "${item.msgId}:${item.elementId}"
+            else -> "path:${item.imagePath}"
+        }
         val merged = ArrayList<ChatGalleryImage>()
         val seen = HashSet<String>()
+        // 按时间升序：loadAllChatImages 返回全量（含当前页）升序列表，旧快照里可能还有刚发送/本地消息，补在末尾后统一排序。
         (older + galleryItems).forEach { item ->
             if (seen.add(keyOf(item))) merged.add(item)
         }
@@ -270,15 +299,38 @@ fun ChatImageScreen(
         ) { page ->
             val item = galleryItems[page]
             val isCurrent = page == pagerState.currentPage
-            ChatImagePage(
-                item = item,
-                isCurrent = isCurrent,
-                chromeVisible = chromeVisible && isCurrent,
-                onTap = { if (isCurrent) chromeVisible = !chromeVisible },
-                onBack = { navigator.pop() },
-                onOpenGallery = { showGallery = true },
-                onZoomChanged = { scale -> if (isCurrent) currentScale = scale },
-            )
+            if (item.isVideo) {
+                ChatGalleryVideoPage(
+                    item = item,
+                    chromeVisible = chromeVisible && isCurrent,
+                    onTap = { if (isCurrent) chromeVisible = !chromeVisible },
+                    onBack = { navigator.pop() },
+                    onOpenGallery = { showGallery = true },
+                    onPlay = {
+                        navigator.push(
+                            Route.ChatVideo(
+                                videoPath = item.videoPath,
+                                thumbnailPath = item.imagePath,
+                                chatId = item.chatId,
+                                msgId = item.msgId,
+                                elementId = item.elementId,
+                                videoWidth = item.width,
+                                videoHeight = item.height,
+                            ),
+                        )
+                    },
+                )
+            } else {
+                ChatImagePage(
+                    item = item,
+                    isCurrent = isCurrent,
+                    chromeVisible = chromeVisible && isCurrent,
+                    onTap = { if (isCurrent) chromeVisible = !chromeVisible },
+                    onBack = { navigator.pop() },
+                    onOpenGallery = { showGallery = true },
+                    onZoomChanged = { scale -> if (isCurrent) currentScale = scale },
+                )
+            }
         }
         if (showGallery) {
             ChatImageGalleryOverlay(
@@ -287,7 +339,22 @@ fun ChatImageScreen(
                 onClose = { showGallery = false },
                 onSelect = { index ->
                     showGallery = false
-                    scope.launch { pagerState.scrollToPage(index) }
+                    val item = galleryItems.getOrNull(index)
+                    if (item?.isVideo == true) {
+                        navigator.push(
+                            Route.ChatVideo(
+                                videoPath = item.videoPath,
+                                thumbnailPath = item.imagePath,
+                                chatId = item.chatId,
+                                msgId = item.msgId,
+                                elementId = item.elementId,
+                                videoWidth = item.width,
+                                videoHeight = item.height,
+                            ),
+                        )
+                    } else {
+                        scope.launch { pagerState.scrollToPage(index) }
+                    }
                 },
             )
         }
@@ -878,6 +945,22 @@ private fun ChatImageGalleryOverlay(
                                 tint = Color.White.copy(alpha = 0.5f),
                             )
                         }
+                        if (item.isVideo) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(R.string.chat_image_play_video),
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
                         if (index == currentIndex) {
                             Box(
                                 modifier = Modifier
@@ -890,6 +973,90 @@ private fun ChatImageGalleryOverlay(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 图片/视频混合查看器中的视频页：显示视频封面缩略图 + 居中播放按钮，点击播放进入视频详情页。 */
+@Composable
+private fun ChatGalleryVideoPage(
+    item: ChatGalleryImage,
+    chromeVisible: Boolean,
+    onTap: () -> Unit,
+    onBack: () -> Unit,
+    onOpenGallery: () -> Unit,
+    onPlay: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) { detectTapGestures { onTap() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedOrStaticImage(
+            path = item.imagePath,
+            contentDescription = stringResource(R.string.chat_image_gallery),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+            maxDimension = 2048,
+        )
+        IconButton(
+            onClick = onPlay,
+            modifier = Modifier
+                .size(76.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.55f)),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = stringResource(R.string.chat_image_play_video),
+                tint = Color.White,
+                modifier = Modifier.size(46.dp),
+            )
+        }
+        if (chromeVisible) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent),
+                        ),
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.chat_detail_back),
+                        tint = Color.White,
+                    )
+                }
+                IconButton(
+                    onClick = onOpenGallery,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.35f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = stringResource(R.string.chat_image_gallery),
+                        tint = Color.White,
+                    )
                 }
             }
         }

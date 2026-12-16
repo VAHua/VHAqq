@@ -277,7 +277,7 @@ private fun ChatDetailContent(
         val seen = HashSet<String>()
         fun addImage(path: String?, msgId: Long, elementId: Long, width: Int, height: Int) {
             if (path.isNullOrBlank()) return
-            val key = "$msgId:$elementId:$path"
+            val key = "i:$msgId:$elementId"
             if (!seen.add(key)) return
             items.add(
                 ChatGalleryImage(
@@ -290,9 +290,30 @@ private fun ChatDetailContent(
                 ),
             )
         }
+        fun addVideo(message: ChatMessage) {
+            if (message.msgId == 0L) return
+            val key = "v:${message.msgId}:${message.elementId}"
+            if (!seen.add(key)) return
+            items.add(
+                ChatGalleryImage(
+                    imagePath = message.videoThumbPath.orEmpty(),
+                    chatId = chat.id,
+                    msgId = message.msgId,
+                    elementId = message.elementId,
+                    width = message.imageWidth,
+                    height = message.imageHeight,
+                    isVideo = true,
+                    videoPath = message.videoPath.orEmpty(),
+                ),
+            )
+        }
         messages.forEach { message ->
-            if (message.type == ChatMessageType.IMAGE && !message.isEmojiImage) {
-                addImage(message.imagePath, message.msgId, message.elementId, message.imageWidth, message.imageHeight)
+            when (message.type) {
+                ChatMessageType.IMAGE -> if (!message.isEmojiImage) {
+                    addImage(message.imagePath, message.msgId, message.elementId, message.imageWidth, message.imageHeight)
+                }
+                ChatMessageType.VIDEO -> addVideo(message)
+                else -> Unit
             }
             message.parts.forEach { part ->
                 if (part.kind == ChatPartKind.IMAGE && !part.emojiImage) {

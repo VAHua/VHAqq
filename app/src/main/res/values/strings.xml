@@ -172,7 +172,8 @@
     <string name="chat_image_edit_unavailable">无法打开 QQ 图片编辑器，已直接发送原图</string>
     <string name="chat_image_edit_launch_failed">无法打开 QQ 图片编辑器</string>
     <string name="chat_image_gallery">查看聊天图片</string>
-    <string name="chat_image_gallery_title">聊天图片（%d）</string>
+    <string name="chat_image_gallery_title">聊天图片与视频（%d）</string>
+    <string name="chat_image_play_video">播放视频</string>
     <string name="chat_emoji">表情</string>
     <string name="chat_more_actions">更多功能</string>
     <string name="chat_image_message">[图片]</string>

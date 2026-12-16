@@ -1,3 +1,9 @@
+### 2026-12-17 VHAqq 0.9.8（历史图片/视频完整列表）
+
+- **历史加载修复**：`QqBridge.loadAllChatImages` 改为直接复用聊天页「加载更早消息」的 `loadMessages(chatId, 100)` + 循环 `loadOlderMessages(chatId, 100)` 链路（8s / 80 步上限，按 older.size 不再增长/nextSeq=0 结束），收集全部非表情图片与视频消息；日志 `loadAllChatImages(...): total= images= videos= steps= olderSize=`。
+- **视频纳入相册**：`ChatGalleryImage` 新增 `isVideo/videoPath`；`ChatDetailScreen` 的会话媒体快照与 `ChatImageScreen` 历史加载都收集 `ChatMessageType.VIDEO`（封面 `videoThumbPath`、路径 `videoPath`）；左右滑动列表新增 `ChatGalleryVideoPage`（封面 + 播放按钮，点击进入 `Route.ChatVideo`）；九宫格标题改为「聊天图片与视频（N）」，视频项带播放角标，点选直接进入视频页。
+- 版本 bump：versionCode 24 / versionName 0.9.8，`module.prop` 同步；新 release tag `24-0.9.8`。
+
 ### 2026-12-17 VHAqq 0.9.7（图标重绘）
 
 - 重绘图标：`ic_launcher_background.xml` 改为 315° 紫蓝渐变（#4F46E5→#6D28D9→#9333EA）；`ic_launcher_foreground.xml` / `ic_launcher_monochrome.xml` / `ic_launcher_splash.xml` 改为白色聊天气泡 + 紫蓝色 VH 字母；`colors.xml` 同步 `#4338CA`。

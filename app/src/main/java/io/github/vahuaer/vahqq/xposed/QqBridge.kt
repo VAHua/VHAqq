@@ -4699,125 +4699,80 @@ internal object QqBridge {
     }
 
     /**
-     * 图片查看器用：按游标向上翻完整历史（仅映射含图片元素的消息），返回全部历史图片消息（升序）。
-     * 不推进 [olderStates] 的聊天列表分页游标，避免打开一次图片就把整段历史灌进聊天页缓存。
-     * 阻塞，需在 IO 线程调用。
+     * 图片/视频查看器用：复用聊天页「加载更早消息」链路向上翻完整历史，收集全部图片与视频消息（升序）。
+     * 返回的 ChatMessage 可能包含为多元素消息合成的 IMAGE 镜像消息；阻塞，需在 IO 线程调用。
      */
     fun loadAllChatImages(chatId: String): List<ChatMessage>? {
         if (!isHost) return null
         if (!ensureServices()) return null
-        val contact = contacts[chatId] ?: return null
-        val service = msgService ?: return null
-        val cl = hostClassLoader() ?: return null
-        val out = ArrayList<ChatMessage>()
-        val seenImageKeys = HashSet<String>()
+        if (contacts[chatId] == null) return null
+        val out = LinkedHashMap<String, ChatMessage>()
 
-        fun collectMessageImages(message: ChatMessage) {
-            fun addImage(message: ChatMessage, elementId: Long, path: String?, width: Int, height: Int, emoji: Boolean) {
+        fun addMedia(message: ChatMessage) {
+            fun addImage(elementId: Long, path: String?, width: Int, height: Int, emoji: Boolean) {
                 if (emoji) return
                 val key = "${message.msgId}:$elementId"
-                if (!seenImageKeys.add(key)) return
+                if (out.containsKey(key)) return
                 if (message.type == ChatMessageType.IMAGE && message.elementId == elementId) {
-                    out.add(message)
+                    out[key] = message
                 } else {
-                    out.add(
-                        message.copy(
-                            id = "${message.id}_img_$elementId",
-                            type = ChatMessageType.IMAGE,
-                            content = "[图片]",
-                            imagePath = path,
-                            imageWidth = width,
-                            imageHeight = height,
-                            elementId = elementId,
-                            isEmojiImage = false,
-                            mediaPath = path,
-                            parts = emptyList(),
-                        ),
+                    out[key] = message.copy(
+                        id = "${message.id}_img_$elementId",
+                        type = ChatMessageType.IMAGE,
+                        content = "[图片]",
+                        imagePath = path,
+                        imageWidth = width,
+                        imageHeight = height,
+                        elementId = elementId,
+                        isEmojiImage = false,
+                        mediaPath = path,
+                        parts = emptyList(),
                     )
                 }
             }
-            if (message.type == ChatMessageType.IMAGE) {
-                addImage(message, message.elementId, message.imagePath, message.imageWidth, message.imageHeight, message.isEmojiImage)
+            when (message.type) {
+                ChatMessageType.IMAGE -> {
+                    addImage(message.elementId, message.imagePath, message.imageWidth, message.imageHeight, message.isEmojiImage)
+                }
+                ChatMessageType.VIDEO -> {
+                    if (message.msgId != 0L) out["${message.msgId}:${message.elementId}"] = message
+                }
+                else -> Unit
             }
             message.parts.forEach { part ->
                 if (part.kind == ChatPartKind.IMAGE) {
-                    addImage(message, part.elementId, part.imagePath, part.imageWidth, part.imageHeight, part.emojiImage)
+                    addImage(part.elementId, part.imagePath, part.imageWidth, part.imageHeight, part.emojiImage)
                 }
             }
         }
 
-        val state = olderStates[chatId]
-        var cursor = state?.nextSeq ?: 0L
-        if (state == null) {
-            // 尚未初始化游标：先拉最近一页（同时建立 olderStates），并把该页图片收进来。
-            val latest = loadMessages(chatId, 100)
-            latest?.forEach { collectMessageImages(it) }
-            cursor = olderStates[chatId]?.nextSeq ?: 0L
+        fun collect(messages: List<ChatMessage>?) {
+            messages?.forEach { addMedia(it) }
         }
-        if (cursor <= 0L) {
-            return out.sortedWith(compareBy({ it.timestampMs }, { it.seq }))
-        }
-        val callbackClass = Class.forName(
-            "com.tencent.qqnt.kernel.nativeinterface.IMsgOperateCallback", false, cl,
-        )
-        val method = service.javaClass.methods.firstOrNull {
-            it.name == "getMsgsBySeqAndCount" && it.parameterCount == 5
-        } ?: return out
+
+        // 最近一页（最多 100 条）先收进来，补齐首屏 40 条之外的最近图片/视频。
+        collect(runCatching { loadMessages(chatId, 100) }.getOrNull())
         val deadline = perfUptime() + 8_000L
-        var pages = 0
-        val seenRecordIds = HashSet<Long>()
-        while (cursor > 0L && pages < 200 && perfUptime() < deadline) {
-            val latch = CountDownLatch(1)
-            var records: List<Any?> = emptyList()
-            val callback = Proxy.newProxyInstance(cl, arrayOf(callbackClass)) { _, cbMethod, args ->
-                if (cbMethod.name == "onResult" && args != null && args.size >= 3) {
-                    @Suppress("UNCHECKED_CAST")
-                    records = (args[2] as? List<Any?>) ?: emptyList()
-                    latch.countDown()
-                }
-                null
-            }
-            runCatching { method.invoke(service, contact, cursor, 100, true, callback) }
-                .onFailure { Log.w(TAG, "loadAllChatImages($chatId): invoke failed ${it.javaClass.simpleName} ${it.message}") }
-            latch.await(2_500L, TimeUnit.MILLISECONDS)
-            val pageRecords = records.filterNotNull()
-            val freshRecords = pageRecords.filter { record ->
-                val seq = (invokeGetter(record, "getMsgSeq") as? Number)?.toLong() ?: 0L
-                val id = (invokeGetter(record, "getMsgId") as? Number)?.toLong() ?: 0L
-                seq > 0L && seq < cursor && (id == 0L || seenRecordIds.add(id))
-            }
-            if (freshRecords.isEmpty()) break
-            val imageRecords = ArrayList<Any>()
-            for (record in freshRecords) {
-                @Suppress("UNCHECKED_CAST")
-                val elements = invokeGetter(record, "getElements") as? List<Any?> ?: continue
-                val hasImage = elements.any { element ->
-                    element != null &&
-                        (invokeGetter(element, "getElementType") as? Number)?.toInt() == ELEMENT_TYPE_PIC
-                }
-                if (!hasImage) continue
-                imageRecords.add(record)
-                runCatching { mapMsgRecord(chatId, record) }.getOrNull()?.let { mapped ->
-                    collectMessageImages(mapped.message)
-                }
-            }
-            if (imageRecords.isNotEmpty()) {
-                triggerMissingImageDownloads(chatId, imageRecords)
-            }
-            val minSeq = freshRecords.mapNotNull { record ->
-                (invokeGetter(record, "getMsgSeq") as? Number)?.toLong()?.takeIf { it > 0L }
-            }.minOrNull() ?: break
-            if (minSeq >= cursor) break
-            cursor = minSeq
-            pages++
+        var lastOlderSize = -1
+        var steps = 0
+        while (steps < 80 && perfUptime() < deadline) {
+            val older = runCatching { loadOlderMessages(chatId, 100) }.getOrNull() ?: break
+            collect(older)
+            if (older.size == lastOlderSize) break
+            lastOlderSize = older.size
+            val nextSeq = olderStates[chatId]?.nextSeq ?: 0L
+            if (nextSeq <= 0L) break
+            steps++
         }
-        out.sortWith(compareBy({ it.timestampMs }, { it.seq }))
+        val result = out.values.sortedWith(compareBy({ it.timestampMs }, { it.seq }))
         Log.i(
             TAG,
-            "loadAllChatImages($chatId): images=${out.size} pages=$pages cursor=$cursor",
+            "loadAllChatImages($chatId): total=${result.size} images=${result.count { it.type == ChatMessageType.IMAGE }} " +
+                "videos=${result.count { it.type == ChatMessageType.VIDEO }} steps=$steps olderSize=$lastOlderSize",
         )
-        return out
+        return result
     }
+
 
     /** 发送一组消息元素。阻塞，需在 IO 线程调用。 */
     private fun sendElements(chatId: String, elements: ArrayList<Any>): Boolean {
