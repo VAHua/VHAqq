@@ -86,3 +86,21 @@
 **影响文件**：`sync/SettingsSyncReceiver.kt`（新）、`xposed/HostSettingsPrefs.kt`、`xposed/HostPaths.kt`、`AndroidManifest.xml`。
 
 **代价 / 边界**：广播无回执（用启动时全量补发收敛）；模块 App 处于 stopped 时会被系统/OEM 自启动管理拦掉（点开一次即解除）。若将来要可靠握手，可换成「模块进程常驻 + AIDL」，但那会把模块 App 变成常驻成本。
+
+## 决策 11：社区 issue 批次修复的架构选择（2026-12-17）
+
+- **通知只留 QQ 原生推送**：模块自建 `NotificationManager` 通知会与 QQ/HMS 推送重复且只能用系统图标，直接移除整个自建通知段；`LiveEvents` 消息刷新不受影响。
+- **相册编辑走 QQ 自带编辑器**：用 `QRoute.api(IAELaunchEditPic).startEditPic(...)` 构造 Intent，由宿主 Activity `startActivityForResult` 拉起；返回兼容 `onActivityResult` 与「重新拉起调用方 Activity 并带 `PhotoConst.SINGLE_PHOTO_PATH`」两条路径，结果用缓存文件 + `LiveEvents.imageEditResults` 通知 UI；无订阅者时桥接直接发到原会话。相册选图后增加统一的发送前确认层（M3E / Miuix 各一套外观）。
+- **应用内录音替代系统录音机**：系统 `MediaStore.RECORD_SOUND` 在各 ROM 返回 URI/格式不稳定，改用宿主进程内 `MediaRecorder`（AAC/m4a）写入缓存，再复用原有 `transcodeToSilk → sendRecordedVoice` 链路；UI 用「点一次开始 / 再点一次结束并发送」的切换语义，离开聊天页取消并删临时文件。
+- **返回键多层兜底**：预测性返回默认开启（保留设置开关）；`hookBackPressed` 沿 `SplashActivity` 继承链 hook 实际重写的 `onBackPressed`；`ModernQQRoot` 根级 `NavigationBackHandler` 在返回栈 >1 时兜底 pop；`HostOwners` 150ms 去重避免同一次手势连跳两页。不再依赖 QQ 自己的返回逻辑决定是否退出。
+- **图片查看器双阶段绘制**：底图最长边 2560px 用于 fit 显示；放大后用 `BitmapRegionDecoder` 只解码可见原图区域并叠加绘制，像素预算 ≤24MP、按可见像素选 2 的幂采样；`HorizontalPager` 翻页与缩放/平移手势通过 `scale<=1.02` 互斥；九宫格列表复用会话图片内存快照 `ChatImageGallery`（LRU 12 会话）。
+- **影响文件**：`xposed/QqBridge.kt`、`xposed/UiHost.kt`、`xposed/QqUiHook.kt`、`xposed/HostOwners.kt`、`xposed/ModernQQModule.kt`、`data/source/LiveEvents.kt`、`data/source/AppDataSources.kt`、`ui/ModernQQRoot.kt`、`ui/screen/chat/ChatDetailScreen.kt`、`ChatPickedImagesDialog.kt`、`ChatImageScreen.kt`、`ChatImageMaterial.kt`、`ChatImageMiuix.kt`、`ui/util/ExternalLink.kt`、关于/我的/示例页面删除相关文件。
+
+## 决策 12：VHAqq 更名与追加修复（2026-12-17 晚）
+
+- **更名与归属**：模块名 VHAqq，包名/namespace/模块 ID 统一为 `io.github.vahuaer.vahqq`，`applicationId` 与模块 ID 一致，源码目录迁移到 `io/github/vahuaer/vahqq`；内部类名（`ModernQQRoot/QqBridge/...`）与日志 TAG `ModernQQ` 保留以便对照上游。`ModuleResources` 资源 marker 改 `VHAqq`、APK 路径匹配改 `vahqq`；`HostPaths.HOST_PREFS` 改 `vahqq_host`，与上游模块完全隔离可同装。MD 明确声明原作者 HaperWu / 上游 linx3141 / 修改版 VAHua，GPL-3.0。
+- **历史图片**：`loadAllChatImages` 以现有 `olderStates.nextSeq` 为起点独立向后翻页，不污染聊天列表分页状态；结果合并进 `ChatImageGallery` 与查看器 `galleryItems`，分页器按当前图片 key 重新定位。
+- **按住说话**：沿用应用内 `MediaRecorder`（不依赖 QQ 私有类），只把交互改成 QQ 风格 press-hold-release；取消手势调用 `cancelVoiceRecord` 丢弃临时文件。
+- **返回动画**：旧式返回合成的预测性返回事件 progress 从 1 改为 0，利用 miuix NavDisplay 的 commit 过渡播放退出动画；避免瞬间跳到终点。
+- **去掉原生界面入口**：Profile 页删除「进入原生 QQ 页面」入口，避免用户切到原生 QQ 界面产生额外耗电与双份 UI；底层切换代码保留不启用。
+- **发布**：GitHub 源码仓库 `VAHua/VHAqq`，Release tag `21-0.9.5` 附带 APK；Xposed 仓库按 `Xposed-Modules-Repo/submission` 流程提交 `[submission] io.github.vahuaer.vahqq`。

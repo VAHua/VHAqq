@@ -1,3 +1,37 @@
+### 2026-12-17 VHAqq 追加修复（历史图片 / 按住说话 / 返回动画 / 去掉原生页入口）
+
+- **图片查看器历史图片**：新增 `MessageSource.loadAllChatImages(chatId)` 默认 null；`QqBridge.loadAllChatImages` 从 `olderStates[chatId].nextSeq` 游标向上按 100 条/页翻完整历史，仅映射含 `PicElement` 的消息（不改聊天页分页游标），deadline 8s / 最多 200 页，日志 `loadAllChatImages(...): images=.. pages=.. cursor=..`。`ChatImageScreen` 打开后后台拉取，把更早图片前置合并进 `galleryItems` 与 `ChatImageGallery`，等 pageCount 更新后 `scrollToPage` 保持当前图片不变。
+- **语音交互对齐 QQ**：由「点一下录、再点一下停」改为「按住说话，松开发送」：`ChatDetailScreen` 提供 press start / release stop / cancel 三回调，`ChatDetailMaterial` / `ChatDetailMiuix` 的麦克风按钮改为 `pointerInput + awaitEachGesture + waitForUpOrCancellation`，按下变红，松开发送，手势取消丢弃；处理了按下后启动录音尚未返回就松手的竞态。
+- **返回动画**：`HostOwners.legacyDispatchBack` 合成预测性返回事件由 `progress=1f` 改为 `0f`，提交后 NavDisplay 从 0 播放到 1 的退出过渡（原来 progress=1 直接到终点导致动画丢失）；预测性返回默认继续开启。
+- **去掉「进入原生 QQ 页面」入口**：`ProfileMaterial` / `ProfileMiuix` 删除该入口与 `enterNativeTimUi`；底层 nativeUiSource 代码保留但不可从 UI 进入。
+- `README.md` 同步列出以上修改与原作者/来源声明（HaperWu/ModernQQ、linx3141/Material3Tim、VAHua/VHAqq）。
+
+### 2026-12-17 VHAqq 发布准备（包名/模块名变更）
+
+- 模块名改为 **VHAqq**，应用包名/namespace/模块 ID 全部改为 `io.github.vahuaer.vahqq`（源码目录同步迁移到 `io/github/vahuaer/vahqq`；内部 `ModernQQRoot/QqBridge/...` 类名沿用上游便于对照）。
+- `app/build.gradle.kts`：`applicationId/namespace = io.github.vahuaer.vahqq`，`versionCode 21 / versionName 0.9.5`，`app_name = VHAqq`。
+- `module.prop`：`id=io.github.vahuaer.vahqq`、`name=VHAqq`、`author=VAHua (原作者 HaperWu)`、版本 0.9.5/21。
+- `ModuleResources`：资源 marker 改为 `VHAqq`；APK 路径匹配改为 `vahqq`；`HostPaths.MODULE_PACKAGE = io.github.vahuaer.vahqq`、`HOST_PREFS = vahqq_host`；`SettingsSyncReceiver` 类名随包名迁移。
+- 界面可见文案（关于页/返回按钮/加好友默认验证语）改为 VHAqq，并补充原作者与来源声明；`README.md` 重写，突出原作者 HaperWu / 上游 linx3141 / 本修改版 VAHua 与 GPL-3.0。
+
+### 2026-12-17 社区 issue 修复批次（#1/#2/#3/#6/#7 + 取消示例页面）
+
+用户汇总的 11 项问题已按最小改动落地（未 bump 版本号、未提交）：
+
+1. **重复推送 / 自定义图标**：删除 `QqBridge` 自建 `NotificationManager` 通知整段（`enqueueMessageNotification` 等），不再和 QQ / HMS 原生推送各弹一次；推送刷新逻辑保留。
+2. **相册调用 QQ 图片编辑器**：`QqBridge.startNativeImageEdit` 走 `QRoute.api(IAELaunchEditPic).startEditPic(Activity, path, true,true,true,true,true, requestCode)`；相册选图后弹 `PickedImagesEditDialog`（M3E `ExpressiveAlertDialog` / Miuix `GlassDialog`），每张可点「编辑」打开 QQ 编辑器；结果同时兼容 `onActivityResult` 与重新拉起 Activity 带 `PhotoConst.SINGLE_PHOTO_PATH` 两种返回方式，`LiveEvents.imageEditResults` 通知 UI 替换待发送文件；聊天页不在前台时直接发到原会话。
+3. **系统返回动画丢失**：`enable_predictive_back` 默认改为 `true`（`ModernQQModule` / `SettingsRepositoryImpl` / `SettingsUiState`）；`UiHost.registerPredictiveBack` 区分 API 34+ `OnBackAnimationCallback` 与 API 33 `OnBackInvokedCallback`。
+4. **相机拍照/录像自动删除**：`ChatDetailScreen` 相机回调成功时先复制进 cache 再删除 MediaStore 临时条目；取消/失败也清理空条目（`deleteTemporaryMediaUri`，日志前缀 `camera temp`）。
+5. **第三方卡片打不开**：`describeArkElement` 跨 `meta` 全部候选层收集 title/desc/preview/jumpUrl（含 `pcJumpUrl/legacyUrl`）；点击改走 `openArkCard`：`m.q.qq.com` 小程序链接 / 非 http(s) scheme 交 `MessageSource.openArkUrl`（JumpActivity→JumpAction→ACTION_VIEW），普通第三方 http(s) 仍走 `ExternalLink`（Custom Tabs）；`ExternalLink.open` 返回是否拉起成功以便回退。
+6. **聊天图片左右滑动切换**：新增 `ChatImageGallery` 会话图片快照（聊天页 `LaunchedEffect(messages)` 写入），`ChatImageScreen` 改为 `HorizontalPager`；1x 单指横滑翻页，放大/多指时消费手势平移图片。
+7. **语音（应用内录音）**：`QqBridge.startVoiceRecord/stopVoiceRecord/cancelVoiceRecord` 用 `MediaRecorder` 直接录 m4a（44.1kHz 单声道 64kbps AAC），停止后复用 `sendRecordedVoice` 转 silk 并发送；聊天页麦克风改为「点一次开始、再点一次结束发送」，离开页面自动取消；`MessageSource` 新增三个默认安全方法。
+8. **聊天页返回退出 QQ**：`QqUiHook.hookBackPressed` 改为沿 `SplashActivity` 继承链 hook 第一处 `onBackPressed` 重写（不再只 hook `AppActivity`）；`ModernQQRoot` 增加根级 `NavigationBackHandler` 兜底（栈 >1 必 pop）；`HostOwners` 增加 150ms 返回去重防连跳两页。
+9. **超长/超宽图放大模糊**：`ChatImageScreen` 静态图改用 `Canvas` 自绘：底图最长边 2560px 负责完整显示；`scale>1.02` 时用 `BitmapRegionDecoder` 按可见区域以原始像素（按屏幕可见像素选 2 的幂采样，≤24MP）解码叠加绘制；最大缩放按原图尺寸动态放宽到原始像素 2 倍（上限 32x），拖动范围按图片实际显示尺寸收紧。
+10. **多媒体按钮 / 全部图片列表**：`ChatImageMaterial` / `ChatImageMiuix` 顶栏新增九宫格按钮，打开当前会话图片 `LazyVerticalGrid` 覆盖层，点选跳页，系统返回先关九宫格。
+11. **取消页面预览（示例页面）**：删除 `ui/screen/samples/*`、`Route.Samples`、关于页「示例页面」入口、我的页独立 App 示例入口及 `profile_samples* / samples_*` 字符串。
+
+验证：`./gradlew :app:compileDebugKotlin` 通过；`:app:assembleDebug` 通过；Android 37 模拟器独立 App 启动 / `qa_route chat` 启动 `FATAL EXCEPTION` = 0（真机 QQ 宿主环境无法在本机 adb 验证，见 TODO）。
+
 ### 12:47 v0.9.4 发版（versionCode 20）
 
 - 版本号：`app/build.gradle.kts` → `versionCode 20` / `versionName "0.9.4"`；`module.prop` → `version=0.9.4` / `versionCode=20`。

@@ -3,7 +3,7 @@
     <!-- ========== 底栏 / 主导航 ========== -->
     <!-- Xposed 模块 -->
     <string name="xposed_module_description">用自写 Compose UI 接管 QQ 的官方界面</string>
-    <string name="module_res_marker">ModernQQ</string>
+    <string name="module_res_marker">VHAqq</string>
     <string name="settings_predictive_back_restart_hint">重启 QQ 后生效</string>
 
     <string name="tab_chats">消息</string>
@@ -68,16 +68,6 @@
     <string name="profile_theme_summary">莫奈取色、色彩风格与动态配色</string>
     <string name="profile_about">关于</string>
     <string name="profile_about_summary">版本信息与开源许可</string>
-    <string name="profile_samples">示例页面</string>
-    <string name="profile_samples_summary">聊天、文件、钱包、资料等页面索引</string>
-    <string name="samples_title">示例页面</string>
-    <string name="samples_summary">用于预览各页面在示例数据下的样子；接入 QQ 后这些页面会显示真实数据。</string>
-    <string name="samples_chat">聊天详情</string>
-    <string name="samples_chat_info">聊天信息</string>
-    <string name="samples_contact">联系人资料</string>
-    <string name="samples_my_guilds">我的频道</string>
-    <string name="samples_edit_profile">编辑资料</string>
-    <string name="samples_color_palette">界面风格</string>
     <string name="profile_account_id">QQ 号：%s</string>
 
     <!-- ========== 设置页 ========== -->
@@ -140,14 +130,18 @@
     <string name="settings_coming_soon">更多设置项（QQ 功能桥接、消息同步等）将在后续版本加入。</string>
 
     <!-- ========== 关于页 ========== -->
-    <string name="about_app_name">ModernQQ</string>
+    <string name="about_app_name">VHAqq</string>
     <string name="about_version">版本</string>
     <string name="about_ui_style">界面风格</string>
-    <string name="about_description">用自写的 Jetpack Compose UI 完整接管 QQ（NT 架构）官方界面。</string>
+    <string name="about_description">基于 HaperWu/ModernQQ 的 VHAqq 修改版：用自写的 Jetpack Compose UI 完整接管 QQ（NT 架构）官方界面。</string>
     <string name="about_license">开源许可</string>
-    <string name="about_credits">界面设计与实现参考 Material3 TIM（@linx3141，GPL-3.0）、KernelSU Manager（GPL-3.0）与 Miuix（Apache-2.0），遵循各自开源许可。</string>
-    <string name="about_github">GitHub</string>
-    <string name="about_github_url">https://github.com/HaperWu/ModernQQ</string>
+    <string name="about_credits">原项目 ModernQQ：@HaperWu（https://github.com/HaperWu/ModernQQ，GPL-3.0）；上游 Material3 TIM：@linx3141（GPL-3.0）；界面设计参考 KernelSU Manager（GPL-3.0）与 Miuix（Apache-2.0），遵循各自开源许可。</string>
+    <string name="about_github">本仓库 GitHub（VAHua/VHAqq）</string>
+    <string name="about_github_url">https://github.com/VAHua/VHAqq</string>
+    <string name="about_original_project">原项目 ModernQQ（@HaperWu）</string>
+    <string name="about_original_project_url">https://github.com/HaperWu/ModernQQ</string>
+    <string name="about_upstream_project">上游原项目 Material3Tim（@linx3141）</string>
+    <string name="about_upstream_project_url">https://github.com/linx3141/Material3Tim</string>
     <string name="about_third_party">使用的开源项目</string>
 
     <!-- ========== 其他 ========== -->
@@ -165,9 +159,20 @@
     <string name="chat_send">发送</string>
     <string name="chat_voice">语音</string>
     <string name="chat_back_to_bottom">回到最底部</string>
-    <string name="chat_voice_record_started">已打开系统录音机，录完返回即可发送</string>
-    <string name="chat_voice_record_unavailable">当前设备不支持系统录音机，或已有录音正在进行</string>
-    <string name="chat_voice_record_in_progress">正在录音中，请稍后再试</string>
+    <string name="chat_voice_record_started">按住麦克风说话，松开发送</string>
+    <string name="chat_voice_record_unavailable">无法开始录音：请确认 QQ 已获得麦克风权限</string>
+    <string name="chat_voice_record_in_progress">请稍候，正在处理录音…</string>
+    <string name="chat_voice_record_sending">已发送语音</string>
+    <string name="chat_voice_record_failed">录音失败或时间太短（请按住说话至少 1 秒后松开）</string>
+    <string name="chat_image_edit_dialog_title">发送图片</string>
+    <string name="chat_image_edit_dialog_summary">已选 %d 张图片，可先用 QQ 图片编辑器编辑后再发送</string>
+    <string name="chat_image_edit_dialog_edit">编辑</string>
+    <string name="chat_image_edit_dialog_edited">已用 QQ 编辑</string>
+    <string name="chat_image_edit_dialog_send">发送（%d）</string>
+    <string name="chat_image_edit_unavailable">无法打开 QQ 图片编辑器，已直接发送原图</string>
+    <string name="chat_image_edit_launch_failed">无法打开 QQ 图片编辑器</string>
+    <string name="chat_image_gallery">查看聊天图片</string>
+    <string name="chat_image_gallery_title">聊天图片（%d）</string>
     <string name="chat_emoji">表情</string>
     <string name="chat_more_actions">更多功能</string>
     <string name="chat_image_message">[图片]</string>
@@ -532,7 +537,7 @@
     <string name="contact_remark_failed">备注更新失败，请重试</string>
     <string name="profile_native_ui">进入原生 QQ 页面</string>
     <string name="profile_native_ui_summary">切换到 QQ 原始界面</string>
-    <string name="native_ui_return_button">返回 ModernQQ</string>
+    <string name="native_ui_return_button">返回 VHAqq</string>
     <string name="native_ui_unavailable">仅 LSPosed 宿主模式可用</string>
     <!-- 单聊举报：不直接提交，转到对方资料页由 QQ 自己的举报入口发起 -->
     <string name="chat_info_report_single_hint">已打开对方资料；单聊举报请在 QQ 内进行</string>

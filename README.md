@@ -1,74 +1,82 @@
-# ModernQQ
+# VHAqq
 
-用自写的 **Jetpack Compose** 界面接管 **QQ（NT 架构，`com.tencent.mobileqq`）** 官方 UI 的 LSPosed 模块。
-同一个 APK 既是**独立 App**（不装模块也能直接安装预览完整 UI，走示例数据），也是 **LSPosed 模块**
-（在 QQ 进程内挂载 Compose 根界面，数据来自 QQ 内核 / QRoute）。
+用 Jetpack Compose 接管 **QQ（NT 架构，`com.tencent.mobileqq`）** 官方界面的 LSPosed 模块。
+同一个 APK 既是 **独立 App**（不装模块也能打开预览界面），也是 **LSPosed 模块**（在 QQ 进程内挂载自写 Compose 界面，数据来自 QQ 内核 / QRoute）。
 
-> **项目定位**：不做「外观彩蛋」也不做「小修小补」，而是把 QQ 的界面层整体换成一套自己写的 Compose UI——
-> 页面结构、导航、弹层、主题全部由本项目控制，QQ 只作为数据与能力内核。
->
-> **宿主基线**：QQ **9.3.75**（versionCode 16920），实测环境 Android 14+ / LSPosed（libxposed API 102）。
-> 换 QQ 版本请先过一遍 [docs/QQ适配.md](docs/QQ适配.md) 的升级检查清单。
+> 模块 ID / 包名：`io.github.vahuaer.vahqq`
+> 当前版本：`0.9.5`（versionCode `21`）
+> 宿主基线：QQ **9.3.75**（实测环境 Android 14+ / LSPosed，libxposed API 102）
 
 ---
 
-## 目录
+## 原作者与来源声明（请务必保留）
 
-- [上游与许可](#上游与许可)
-- [两套 UI](#两套-ui)
-- [安装与启用](#安装与启用)
-- [构建](#构建)
-- [功能状态](#功能状态)
-- [目录结构](#目录结构)
-- [文档](#文档)
+本项目 **不是从零原创**，而是基于以下开源项目修改而来的衍生作品：
 
-## 上游与许可
+| 角色 | 项目 / 作者 | 来源 |
+|---|---|---|
+| **原项目（ModernQQ）** | **HaperWu** | <https://github.com/HaperWu/ModernQQ> |
+| **上游原项目（Material3 TIM）** | **linx3141** | <https://github.com/linx3141/Material3Tim> |
+| **本修改版（VHAqq）维护者** | **VAHua** | <https://github.com/VAHua/VHAqq> |
 
-本项目 fork 自 **[Material3Tim](https://github.com/linx3141/Material3Tim)**（作者 [@linx3141](https://github.com/linx3141)），
-在其「自写 Compose UI 接管 TIM 界面」的架构与桥接实现之上，把宿主从 TIM（`com.tencent.tim`）换成 QQ
-（`com.tencent.mobileqq`），并继续维护。
+- **VHAqq**（包名 `io.github.vahuaer.vahqq`）由 **VAHua** 基于 **HaperWu/ModernQQ** 修改并重新打包，仅用于问题修复与个人维护。
+- **ModernQQ** 的架构、双 UI 体系（Material 3 Expressive / Miuix）与 QQ/TIM 内核桥接原始实现来自 **HaperWu**；其又 fork 自 **linx3141** 的 **Material3Tim**。
+- 本项目所有代码同样以 **GPL-3.0** 发布，详见仓库根目录 [LICENSE](LICENSE)。再分发时请保留原作者署名、来源链接与本许可证说明。
+- 界面设计参考 [KernelSU Manager](https://github.com/tiann/KernelSU)（GPL-3.0）与 [Miuix](https://github.com/miuix-kotlin-multiplatform/miuix)（Apache-2.0）；图标字体为 Google Sans Flex（SIL OFL 1.1）。
 
-- **原项目**：<https://github.com/linx3141/Material3Tim>
-- **原作者**：linx3141（架构、双 UI 体系、QQ/TIM 内核桥接的原始实现均来自上游）
-- **许可证**：**GPL-3.0**，见仓库根目录 [LICENSE](../LICENSE)；本项目所有新增/修改代码同样以 GPL-3.0 发布，
-  再分发时请保留原作者署名与本许可证说明。
-- **第三方组件**：界面设计参考 [KernelSU Manager](https://github.com/tiann/KernelSU)（GPL-3.0）与
-  [Miuix](https://github.com/miuix-kotlin-multiplatform/miuix)（Apache-2.0）；图标字体为 Google Sans Flex（SIL OFL 1.1）。
-  关于页「开源许可」列有完整清单。
-- **历史变更记录**：从上游继承的开发日志保留在 [docs/CHANGELOG-legacy.md](docs/CHANGELOG-legacy.md)（原文，含当时的 TIM 措辞）。
+### VHAqq 相对 ModernQQ 0.9.4 的修改
+
+- 修复模块自建通知与 QQ / HMS 原生推送重复、通知图标异常的问题（统一交给 QQ 原生推送）。
+- 相册选图后支持发送前确认，并可调用 QQ 自带图片编辑器（裁剪 / 涂鸦 / 马赛克 / 文字）。
+- 预测性返回默认开启，修复系统返回手势动画丢失。
+- 相机拍照 / 录像写入 MediaStore 的临时文件，在复制进缓存后自动删除。
+- 修复第三方 ARK 分享卡片、小程序链接打不开的问题。
+- 聊天图片查看器支持左右滑动切换上一张 / 下一张图片，并新增九宫格「聊天图片」列表。
+- 修复聊天界面返回直接退出 QQ 的问题（返回键/手势多层兜底 + 去重）。
+- 超长 / 超宽图片放大时改用区域解码按原始像素绘制，解决放大模糊失真。
+- 语音消息改用应用内 `MediaRecorder` 录制后转码发送，不再依赖系统录音机；交互对齐 QQ「按住说话，松开发送」。
+- 图片查看器（左右滑动 / 九宫格）会按游标拉取当前会话完整历史图片，不再只限已加载的当前页。
+- 取消模块自带的「示例页面」页面预览功能。
+- 移除「进入原生 QQ 页面」入口（切换原生界面冗余且耗电）。
+- 系统返回补全页面退出过渡动画（旧式返回不再瞬间跳到终点）。
+- 应用包名改为 `io.github.vahuaer.vahqq`，模块名改为 **VHAqq**。
+
+---
 
 ## 两套 UI
 
-同一份 Screen / ViewModel / 数据层，两套视觉实现，由 `LocalUiMode` 分发，行为保持一致：
+同一份 Screen / ViewModel / 数据层，两套视觉实现，由 `LocalUiMode` 分发：
 
 | 模式 | 实现文件 | 组件来源 |
 |---|---|---|
 | **M3E**（Material 3 Expressive） | `*Material.kt` | `ui/component/material/`，Compose Material3 + 自绘 Expressive 弹窗/菜单 |
-| **Miuix** | `*Miuix.kt` | `ui/component/miuix/`，[Miuix](https://github.com/miuix-kotlin-multiplatform/miuix) 0.9.5-beta03（含 glass 系列） |
+| **Miuix** | `*Miuix.kt` | `ui/component/miuix/`，Miuix 0.9.5-beta03（含 glass 系列） |
 
-主题支持莫奈取色（MaterialKolor 6.0.0）与手选配色；两套 UI 可在设置里随时切换，各自记住自己的布局开关
-（顶栏 / 底栏 / 悬浮底栏 / 导航栏模式等）。
+主题支持莫奈取色（MaterialKolor 6.0.0）与手选配色；两套 UI 可在设置里随时切换。
+
+---
 
 ## 安装与启用
 
 1. 设备已 root 并安装 **LSPosed**（libxposed API 102）。
-2. 安装 `ModernQQ-vX.Y.Z.apk`。
-3. 打开 LSPosed → 模块 → 勾选 **ModernQQ** → **作用域只勾 `QQ`（`com.tencent.mobileqq`）** → 启用模块。
-4. **强制停止 QQ 并重新打开**（不重启进程不会生效）：
+2. 安装 `VHAqq-v0.9.5.apk`（或从 Releases 下载）。
+3. 打开 LSPosed → 模块 → 勾选 **VHAqq** → **作用域只勾 `QQ`（`com.tencent.mobileqq`）** → 启用模块。
+4. **强制停止 QQ 并重新打开**：
 
    ```bash
    adb shell am force-stop com.tencent.mobileqq
    adb shell am start -n com.tencent.mobileqq/com.tencent.mobileqq.activity.SplashActivity
    ```
 
-5. 首次进入若仍是 QQ 原生界面，先确认：作用域勾对了没、QQ 是否已登录（**登录页不挂载 UI**，这是有意为之）、
-   模块是否真的加载（`logcat -s ModernQQ` 应能看到 `ModernQQ host com.tencent.mobileqq 9.3.75 (16920)`）。
+5. 首次进入若仍是 QQ 原生界面，确认作用域、QQ 是否已登录（登录页不挂载 UI）、模块是否加载（`logcat` 关键字 `ModernQQ` / `VHAqq`）。
 
-> 独立 App 形态（不启用模块）：直接打开 APK 即可预览全部页面，数据为内置示例；不装 QQ 也不会崩。
+> 独立 App 形态（不启用模块）：直接打开 APK 即可预览界面，数据为内置示例；不装 QQ 也不会崩。
+
+---
 
 ## 构建
 
-需要 **JDK 21**（`gradle.properties` 里已固定 `org.gradle.java.home`，本机直接跑即可）。
+需要 **JDK 21**（`gradle.properties` 中默认写了 Linux JDK 路径，换机器时请修改 `org.gradle.java.home` 或用 `-Dorg.gradle.java.home=...` 覆盖）。
 
 ```bash
 # 调试包
@@ -80,6 +88,8 @@
 
 技术栈：Kotlin 2.4.21 / AGP 9.4.x / Gradle 9.7.x / Compose BOM 2026.11.01 / Miuix 0.9.5-beta03 / minSdk 26。
 
+---
+
 ## 功能状态
 
 **P0 — 已完成（QQ 宿主下可用）**
@@ -88,45 +98,30 @@
 |---|---|
 | 会话 | 首页消息列表、会话分组、下拉刷新、通知角标/未读跳转、DataLine 设备会话、会话事件标签与事件跳转 |
 | 聊天 | 聊天详情、文本/图片/文件发送、引用、删除、单条转发、+1（复读）、首帧预览、滑动引用、双击加一、聊天顶栏头像 |
-| 消息类型 | 图片（原图/长图/动图）、语音（播放 / 系统录音机录制发送 / 听筒扬声器切换）、贴纸与收藏表情、超级表情与 QQ 小黄脸、ARK 卡片、合并转发记录 |
-| 群 | 群文件（搜索 + 文件夹独立页面）、群管理（踢人 / 管理员 / 禁言 / 退群 / 解散 / 群名 / 群昵称 / 群简介 / 发布公告）、群成员、群公告、群助手 |
-| 联系人 | 用户资料页、好友管理（删好友 / 备注）、新的朋友（含过滤通知）、加好友 / 加群 / 扫一扫 |
-| 系统 | 全局搜索（分类分组）、系统通知（免打扰过滤 / 点击跳转）、聊天设置（置顶 / 免打扰 / 查找聊天记录）、原生 QQ 页面入口、支持开发页 |
+| 消息类型 | 图片（原图/长图/超长图/动图）、语音（应用内录制 / 播放 / 听筒扬声器切换）、贴纸与收藏表情、超级表情与 QQ 小黄脸、ARK 卡片、合并转发记录 |
+| 群 | 群文件、群管理、群成员、群公告、群助手 |
+| 联系人 | 用户资料页、好友管理、新的朋友、加好友 / 加群 / 扫一扫 |
+| 系统 | 全局搜索、系统通知（交给 QQ 原生推送）、聊天设置、原生 QQ 页面入口 |
 | UI | M3E + Miuix 双实现、Expressive 弹窗与预测性返回、Launcher3 悬浮底栏、莫奈取色 |
-
-**P1 — 逐步适配中**
-
-| 项 | 现状 |
-|---|---|
-| 通话页 | 仍走 QQ 原生 UI（由「进入原生 QQ 页面」入口承接） |
-| 二级页数据 | 我的收藏 / 我的文件 / 钱包 / 服务 / 标签 / 公众号 / 表情包 仍为示例数据 |
-| 编辑资料写回 | 未接 |
-| 附件面板剩余项、长按菜单「截图」 | 未接 |
-| 真 MarketFace 贴纸、APNG / 魔法表情发送 | 部分场景未打通 |
-| 通知栏消息与已读回执 | 未接（已读回执不做） |
-| 宽屏 Sidebar Style、Miuix 固定头页面的玻璃顶栏穿内容 | 未做 |
 
 **已知限制**
 
-- **QQ 与 TIM 的内核接口差异**：两者共用 `mqq.app.MobileQQ` / kernel / QRoute 链路，但产品层权限不同——
-  同一 kernel 命令在 QQ 上更容易返回 `-10122 Product does not have permission`，此时按
-  「QRoute → kernel → 旧 OIDB/SSO → 本地实现」逐层回退。
-- **部分功能可能降级为空态**：QQ 侧暂无对应数据源/接口的能力，UI 显示空态或占位卡片，**不崩溃、不白屏**；
-  这是设计上的默认行为，不是故障。
-- **混淆名随 QQ 版本变化**：桥接按「接口优先 + 签名扫描 + 分层回退」实现（见 `xposed/QqCompat.kt`），
-  升级 QQ 后若某个能力突然失效，通常需要按新版补一次扫描规则。
-- **登录前不挂载 UI**：QQ 的 `SplashActivity` 同时是登录页，未登录时保持原生界面并低频重试。
+- 部分二级页（我的收藏 / 钱包 / 服务 / 标签 / 公众号 / 表情包等）依赖宿主接口，部分仍为示例或占位数据。
+- 混淆名随 QQ 版本变化，桥接按「接口优先 + 签名扫描 + 分层回退」实现；升级 QQ 后若某能力失效需补扫描规则。
+- 登录前不挂载 UI：QQ 的 `SplashActivity` 同时是登录页，未登录时保持原生界面并低频重试。
+
+---
 
 ## 目录结构
 
 ```
-app/src/main/java/io/github/haperwu/modernqq/
+app/src/main/java/io/github/vahuaer/vahqq/
 ├── xposed/                  # 宿主侧：模块入口、QQ 桥接、Activity 接管、版本适配
 │   ├── ModernQQModule.kt     # LSPosed 入口（libxposed 102）、主进程过滤、宿主版本日志
 │   ├── QqUiHook.kt           # SplashActivity 生命周期挂载、登录守卫、返回键/ActivityResult 接管
 │   ├── QqBridge.kt           # 内核/QRoute/SSO 桥接实现（失败返回 false/null）
 │   ├── QqCompat.kt           # QQ 版本适配：接口优先 + 签名扫描 + 分层回退
-│   ├── HostPaths.kt          # 包名 / FileProvider authority / 落盘候选目录
+│   ├── HostPaths.kt          # 宿主包名 / FileProvider / 落盘候选目录 / 模块包名
 │   ├── UiHost.kt             # 宿主侧注册 Qq*Source，把真实数据接到 UI
 │   └── ModuleContext.kt      # 模块 Resources / Theme 包装
 ├── data/
@@ -139,14 +134,21 @@ app/src/main/java/io/github/haperwu/modernqq/
 │   ├── navigation3/          # Route 定义
 │   └── ModernQQRoot.kt       # 导航入口与页面分发
 └── MainActivity / service …
-app/src/main/res/             # 字符串（QQ 语境）、主题、自适应图标（M3 / QQ 文字图标）
-tools/gen_launcher_text_icon.py  # 生成文字图标（Google Sans Flex + fonttools）
+app/src/main/res/             # 字符串、主题、自适应图标
 docs/                         # QQ 适配说明、历史变更记录、专题设计笔记
 ```
 
+> 内部类名（如 `ModernQQRoot` / `ModernQQModule` / `QqBridge`）沿用原项目命名以便与上游对照；对外模块名、包名与模块 ID 已改为 **VHAqq / `io.github.vahuaer.vahqq`**。
+
+---
+
 ## 文档
 
-- [docs/QQ适配.md](docs/QQ适配.md)：QQ 与 TIM 的差异、适配策略、升级检查清单、排障入口
-- [docs/CHANGELOG-legacy.md](docs/CHANGELOG-legacy.md)：从上游继承的历史更新日志（原文）
-- [AGENTS.md](../AGENTS.md)：给 Agent / 协作者的工程约定（构建、UI 规范、桥接要点）
-- [LICENSE](../LICENSE)：GPL-3.0
+- [docs/QQ适配.md](docs/QQ适配.md)：QQ 与 TIM 的差异、适配策略、升级检查清单
+- [docs/CHANGELOG-legacy.md](docs/CHANGELOG-legacy.md)：从上游继承的历史更新日志
+- [HANDOFF.md](HANDOFF.md) / [TODO.md](TODO.md) / [DECISIONS.md](DECISIONS.md)：开发交接、待办与关键决策
+- [LICENSE](LICENSE)：GPL-3.0
+
+## 致谢
+
+感谢 **HaperWu** 开源 ModernQQ，感谢 **linx3141** 开源 Material3Tim，以及 KernelSU Manager、Miuix、MaterialKolor 等开源项目的作者。

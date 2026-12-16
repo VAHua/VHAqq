@@ -46,7 +46,7 @@
     <string name="add_friend_verify_title">加好友</string>
     <string name="add_friend_verify_message_label">验证消息</string>
     <string name="add_friend_verify_message_hint">请输入验证消息</string>
-    <string name="add_friend_verify_default_message">我是 ModernQQ 用户</string>
+    <string name="add_friend_verify_default_message">我是 VHAqq 用户</string>
     <string name="add_friend_verify_send">发送</string>
     <string name="add_friend_verify_sending">发送中…</string>
     <string name="add_friend_verify_qq">QQ号：%1$s</string>

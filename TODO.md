@@ -1,3 +1,26 @@
+## 2026-12-17 VHAqq 追加修改待真机验收
+
+- [x] 图片查看器历史图片：`ChatImageScreen` 启动时调 `MessageSource.loadAllChatImages` 翻完整历史图片（日志 `loadAllChatImages`），合并前置并保持当前页；**待真机验证** 超长历史/多图会话。
+- [x] 语音改为「按住说话，松开发送」（Material/Miuix 双端 mic 按钮 press 手势）；**待真机验证** 长按/松手/取消手感。
+- [x] 返回动画：旧式返回合成事件 progress 1→0，NavDisplay 播放退出过渡；**待真机验证** 全面屏手势返回是否已有过渡动画。
+- [x] 移除「进入原生 QQ 页面」入口（我的页 Material/Miuix）。
+- [x] 关于页：VHAqq 名称、基于 HaperWu/ModernQQ 说明、原项目/上游/本仓库 GitHub 三个入口。
+- [x] 包名/模块名：`io.github.vahuaer.vahqq` / VHAqq，versionCode 21 / 0.9.5。
+
+## 2026-12-17 修复待真机验收（issue #1/#2/#3/#6/#7 + 取消示例页面）
+
+- [x] 重复推送：已删除模块自建通知（`QqBridge` 通知段）；待确认 QQ/HMS 原生推送仍正常。
+- [x] 相册 QQ 编辑器：`QqBridge.startNativeImageEdit` + `PickedImagesEditDialog`；**待真机验证** `IAELaunchEditPic.startEditPic` 在 QQ 9.2.x/9.3.x 返回结果路径（onActivityResult / onNewIntent 两条都已接）。若编辑器返回方式不同，看日志 `imageEdit:`。
+- [x] 预测性返回默认开启（`enable_predictive_back=true`），旧安装用户如模块设置里曾保存 false 需手动打开。
+- [x] 相机临时照片/视频自动删除（复制成功后删 MediaStore 条目）。
+- [x] 三方 ARK 卡片：跨 meta 候选收集字段 + `openArkCard`（JumpActivity 优先处理小程序/mqqapi，普通链接走 Custom Tabs）。
+- [x] 聊天图片左右滑动切换 + 顶栏九宫格「聊天图片」列表。
+- [x] 语音录制改为应用内 `MediaRecorder`（点麦克风开始/再点结束并发送）；**待真机验证** 录音权限与 silk 转码发送（日志 `voiceRecord: in-app ...`）。
+- [x] 聊天页返回：补 hook SplashActivity 继承链 `onBackPressed` + 根级 NavigationBackHandler + 150ms 去重；**待真机验证**。
+- [x] 超长/超宽图放大清晰度：区域解码（`BitmapRegionDecoder`）+ 动态最大缩放；**待真机用 1080×20000 长图/20000×1080 宽图验收**。
+- [x] 取消「示例页面」页面预览功能（删 Samples 页面与入口）。
+- 剩余风险：本机无真机 adb，无法验证 QQ 宿主内反射调用（QQ 编辑器、MediaRecorder 权限、返回键 hook）与系统预测性返回动画，需装机后按 logcat 关键字 `imageEdit:` / `voiceRecord:` / `predictive back` / `platformBackInvoked` 复核。
+
 ## 语音（进行中）
 
 - 已修：QQ 9.2.55 的两个入口变更 —— 播放方法 `A(String,int)` → `z(String,int)`（fallback `v`/`u`，封装在 `QqBridge.invokePlay`）；设备 helper 初始化 `L()` 不存在导致 `audioplayer.e` 为 null → 新增 `ensureVoiceDevice()`（实测 `H()` 生效）。

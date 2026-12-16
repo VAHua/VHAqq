@@ -1,4 +1,6 @@
-# AGENTS.md — ModernQQ 协作指南
+# AGENTS.md — VHAqq（ModernQQ 修改版）协作指南
+
+> 来源声明：本仓库 VHAqq（`io.github.vahuaer.vahqq`）由 VAHua 基于 HaperWu 的 ModernQQ 修改，ModernQQ 上游 fork 自 linx3141 的 Material3Tim，均遵循 GPL-3.0。下文中 `ModernQQ` 多指沿用的内部类名/历史文档名。
 
 给在本仓库工作的 AI Agent / 协作者的实战指南。**先读完再动手。**
 

@@ -14,7 +14,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERIAL="${1:-${ANDROID_SERIAL:-3B157N001GB00000}}"
-PKG="io.github.haperwu.modernqq"
+PKG="io.github.vahuaer.vahqq"
 SCOPE="com.tencent.mobileqq"
 APK="${ROOT}/app/build/outputs/apk/release/app-release.apk"
 WORK="/tmp/modernqq-lspd"

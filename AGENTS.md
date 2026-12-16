@@ -1,5 +1,7 @@
 # AGENTS.md
 
+> **原作者与来源声明**：VHAqq（包名 `io.github.vahuaer.vahqq`）是 **VAHua** 基于 **HaperWu** 的 [ModernQQ](https://github.com/HaperWu/ModernQQ)（GPL-3.0）修改的衍生版本；ModernQQ 又 fork 自 **linx3141** 的 [Material3Tim](https://github.com/linx3141/Material3Tim)。源码再分发请保留原作者署名、来源链接与 GPL-3.0 许可。以下规则与路径中出现的 `ModernQQ` 为沿用上游的内部类名/历史命名，模块对外名称为 **VHAqq**。
+>
 > 本文件是**入口与工作规则**。项目细则（UI 规范、两套 UI 同步要求、弹层/搜索栏约定、聊天记录内核语义、主题引擎红线、性能基线等 271 行）已完整保留在
 > [`docs/AGENTS-detail.md`](docs/AGENTS-detail.md)，动手前请一并读完。
 

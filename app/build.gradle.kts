@@ -16,7 +16,7 @@ val androidSourceCompatibility = rootProject.extra["androidSourceCompatibility"]
 val androidTargetCompatibility = rootProject.extra["androidTargetCompatibility"] as JavaVersion
 
 android {
-    namespace = "io.github.haperwu.modernqq"
+    namespace = "io.github.vahuaer.vahqq"
 
     signingConfigs {
         // Real signing: credentials are read from ~/.gradle/gradle.properties (MQ_KEYSTORE etc.).
@@ -81,11 +81,11 @@ android {
     defaultConfig {
         minSdk = androidMinSdkVersion
         targetSdk = androidTargetSdkVersion
-        versionCode = 20
-        versionName = "0.9.4"
-        applicationId = "io.github.haperwu.modernqq"
+        versionCode = 21
+        versionName = "0.9.5"
+        applicationId = "io.github.vahuaer.vahqq"
 
-        resValue("string", "app_name", "ModernQQ")
+        resValue("string", "app_name", "VHAqq")
     }
 
     lint {
