@@ -1,3 +1,8 @@
+### 2026-12-17 VHAqq 0.9.7（图标重绘）
+
+- 重绘图标：`ic_launcher_background.xml` 改为 315° 紫蓝渐变（#4F46E5→#6D28D9→#9333EA）；`ic_launcher_foreground.xml` / `ic_launcher_monochrome.xml` / `ic_launcher_splash.xml` 改为白色聊天气泡 + 紫蓝色 VH 字母；`colors.xml` 同步 `#4338CA`。
+- 版本 bump：versionCode 23 / versionName 0.9.7，`module.prop` 同步；新 release tag `23-0.9.7`，APK `VHAqq-v0.9.7.apk`（同时发布到 VAHua/VHAqq 与 Xposed-Modules-Repo/io.github.vahuaer.vahqq）。
+
 ### 2026-12-17 22:xx VHAqq 0.9.6（灰条入群提示 / 邮箱卡片）
 
 - **JSON 灰条**：`QqBridge.grayTipText` 在 JSON 分支新增 `jsonGrayTipText(jsonStr)`：优先 prompt/content/summary/text，其次遍历 `items[]` 拼接 `txt` / `nm`（忽略 img 项）。修复「chua加入了群聊」等入群 JSON 灰条（busiId=51）落到 `[系统消息]` 的问题；XML 灰条去标签兜底由替换空格改为直接拼接，避免名字与「加入了群聊」之间多出空格。
