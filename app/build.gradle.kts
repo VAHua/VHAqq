@@ -81,8 +81,8 @@ android {
     defaultConfig {
         minSdk = androidMinSdkVersion
         targetSdk = androidTargetSdkVersion
-        versionCode = 21
-        versionName = "0.9.5"
+        versionCode = 22
+        versionName = "0.9.6"
         applicationId = "io.github.vahuaer.vahqq"
 
         resValue("string", "app_name", "VHAqq")

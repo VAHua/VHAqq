@@ -1,3 +1,9 @@
+### 2026-12-17 22:xx VHAqq 0.9.6（灰条入群提示 / 邮箱卡片）
+
+- **JSON 灰条**：`QqBridge.grayTipText` 在 JSON 分支新增 `jsonGrayTipText(jsonStr)`：优先 prompt/content/summary/text，其次遍历 `items[]` 拼接 `txt` / `nm`（忽略 img 项）。修复「chua加入了群聊」等入群 JSON 灰条（busiId=51）落到 `[系统消息]` 的问题；XML 灰条去标签兜底由替换空格改为直接拼接，避免名字与「加入了群聊」之间多出空格。
+- **邮箱提醒卡片**：`describeArkElement` 的 jumpUrl 字段补充 `jump_url/jumpurl/openUrl/h5Url/contentUrl/targetUrl/readUrl/mailUrl/detailUrl` 及 root 的 `actionData/h5Url`；对 `app=com.tencent.template.public`（或 meta.source=public）且无跳转链接的卡片兜底到 `https://mail.qq.com/`，保证短信/邮箱提醒卡片可点击打开。
+- 版本 bump：`versionCode 22 / versionName 0.9.6`，`module.prop` 同步；新 release tag `22-0.9.6`，APK `VHAqq-v0.9.6.apk`。
+
 ### 2026-12-17 VHAqq 追加修复（历史图片 / 按住说话 / 返回动画 / 去掉原生页入口）
 
 - **图片查看器历史图片**：新增 `MessageSource.loadAllChatImages(chatId)` 默认 null；`QqBridge.loadAllChatImages` 从 `olderStates[chatId].nextSeq` 游标向上按 100 条/页翻完整历史，仅映射含 `PicElement` 的消息（不改聊天页分页游标），deadline 8s / 最多 200 页，日志 `loadAllChatImages(...): images=.. pages=.. cursor=..`。`ChatImageScreen` 打开后后台拉取，把更早图片前置合并进 `galleryItems` 与 `ChatImageGallery`，等 pageCount 更新后 `scrollToPage` 保持当前图片不变。

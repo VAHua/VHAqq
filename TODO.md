@@ -1,3 +1,9 @@
+## 2026-12-17 VHAqq 0.9.6 待真机验收
+
+- [x] 入群灰条（JSON busiId=51）：`jsonGrayTipText` 解析 items[].txt/nm，显示「xxx加入了群聊」而不是「[系统消息]」。
+- [x] QQ 邮箱提醒卡片（com.tencent.template.public / mail）：补充跳转字段并兜底 `https://mail.qq.com/`。
+- [ ] 真机确认邮箱卡片实际 ARK JSON 是否带专用跳转字段（若兜底只能打开邮箱首页，需按日志 `ark element: app=... jump=...` 再精确适配）。
+
 ## 2026-12-17 VHAqq 追加修改待真机验收
 
 - [x] 图片查看器历史图片：`ChatImageScreen` 启动时调 `MessageSource.loadAllChatImages` 翻完整历史图片（日志 `loadAllChatImages`），合并前置并保持当前页；**待真机验证** 超长历史/多图会话。

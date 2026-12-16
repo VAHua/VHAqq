@@ -10375,11 +10375,21 @@ internal object QqBridge {
                 candidates.firstNotNullOfOrNull { candidate ->
                     arkUrl(
                         candidate,
-                        "jumpUrl", "jump_url", "qqdocurl", "actionUrl", "webUrl", "link", "url",
-                        "pcJumpUrl", "legacyUrl",
+                        "jumpUrl", "jump_url", "jumpurl", "qqdocurl", "actionUrl", "webUrl", "link",
+                        "url", "pcJumpUrl", "legacyUrl", "openUrl", "h5Url", "contentUrl",
+                        "targetUrl", "readUrl", "mailUrl", "detailUrl",
                     ).takeIf { it.isNotBlank() }
                 }.orEmpty(),
-                arkUrl(root, "jumpUrl", "qqdocurl", "url", "sourceUrl"),
+                arkUrl(root, "jumpUrl", "jump_url", "qqdocurl", "url", "sourceUrl", "actionData", "h5Url"),
+                // 「QQ邮箱提醒」卡片（app=com.tencent.template.public，view/meta=mail）的部分版本
+                // 卡片 JSON 不直接带跳转链接：兜底打开 QQ 邮箱网页，保证卡片可点击。
+                if (app.contains("template.public", ignoreCase = true) ||
+                    meta.optString("source").equals("public", ignoreCase = true)
+                ) {
+                    "https://mail.qq.com/"
+                } else {
+                    ""
+                },
             ),
         )
         val tag = arkDecodeText(
@@ -11163,6 +11173,9 @@ internal object QqBridge {
                 obj?.let { invokeGetter(it, "c") as? CharSequence }?.toString()
             }.getOrNull()
             if (!decoded.isNullOrBlank()) return decoded
+            // 新版 QQ 的 JSON 灰条（如 busiId=51 入群提示、头衔/拍一拍等）解码器字段/实现可能变化，
+            // 直接按 items[].txt / nm 拼装可读文案，避免落到「[系统消息]」。
+            jsonGrayTipText(invokeGetter(json, "getJsonStr") as? String)?.let { return it }
         }
         // 2) 优先调用 QQ 自己的灰条解码器（群提示/好友提示/撤回/文件/屏蔽等文案与原生完全一致）。
         //    注意 XML 灰条（subElementType=12）和本地灰条（13）在 QQ 的解码器里会返回
@@ -11330,6 +11343,39 @@ internal object QqBridge {
         text.isNotBlank() && !text.contains("不支持") && !text.contains("UnSupport")
     }
 
+    /**
+     * 解析 JsonGrayTipElement.jsonStr：QQ 新版 JSON 灰条一般形如
+     * `{"align":"center","items":[{"txt":"chua加入了群聊","type":"nor"}]}`（或 type=qq 带 nm/txt）。
+     * 顶层 prompt/content/summary 优先；items 里只拼接可读文本，忽略图片项。
+     */
+    private fun jsonGrayTipText(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val obj = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return null
+        listOf("prompt", "content", "summary", "text")
+            .firstNotNullOfOrNull { key ->
+                obj.optString(key).trim().takeIf { it.isNotBlank() && !it.equals("null", true) }
+            }?.let { return it.take(200) }
+        val items = obj.optJSONArray("items") ?: return null
+        val sb = StringBuilder()
+        for (i in 0 until minOf(items.length(), 40)) {
+            val item = items.optJSONObject(i) ?: continue
+            val type = item.optString("type").lowercase(Locale.ROOT)
+            val txt = item.optString("txt").trim()
+            val nm = item.optString("nm").trim()
+            if (type == "img") continue
+            if (txt.isNotBlank() && !txt.equals("null", true)) {
+                sb.append(txt)
+            } else if (type == "qq" && nm.isNotBlank()) {
+                sb.append(nm)
+            } else if (type == "url") {
+                val jp = item.optString("jp").trim()
+                if (jp.isNotBlank() && !jp.startsWith("http") && !jp.startsWith("mqq")) sb.append(jp)
+            }
+        }
+        val text = sb.toString().trim()
+        return text.takeIf { it.isNotBlank() }?.take(200)
+    }
+
     /** 从 XML 灰条的 content 中提取可读文案（属性 txt/text/summary/content，其次去标签）。 */
     private fun xmlGrayText(content: String?): String? {
         if (content.isNullOrBlank()) return null
@@ -11353,7 +11399,7 @@ internal object QqBridge {
         if (tagText.isNotEmpty()) return tagText.joinToString("").take(200)
         // 没有可读属性：去掉标签/实体，作为最后兜底。
         val plain = content
-            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("<[^>]+>"), "")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
