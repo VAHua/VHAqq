@@ -179,6 +179,30 @@ interface MessageSource {
     fun cancelVoiceRecord(): Boolean = false
 
     /**
+     * 图片查看器会话开始：记录会话，供退出查看器时取消历史扫描与在途原图下载（停止后台流量）。
+     */
+    fun beginImageViewerSession(chatId: String) {}
+
+    /**
+     * 退出图片查看器：立即取消该会话的历史扫描、断开在途 HTTP 原图下载并停止轮询。
+     */
+    fun endImageViewerSession(chatId: String) {}
+
+    /**
+     * 可取消的原图加载：与 [loadChatImageOriginal] 相同，但支持传入 [requestId]；
+     * 页面滑走/退出时调用 [cancelChatImageViewerRequest] 可尽快终止等待与 HTTP 下载（返回 null）。
+     */
+    fun loadChatImageOriginalCancellable(
+        chatId: String,
+        msgId: Long,
+        elementId: Long,
+        requestId: Long,
+    ): String? = loadChatImageOriginal(chatId, msgId, elementId)
+
+    /** 取消单个查看器页面的原图加载请求（滑走/切页/退出时调用）。 */
+    fun cancelChatImageViewerRequest(requestId: Long) {}
+
+    /**
      * 加载该会话**全部历史图片**（不含表情图），供图片查看器左右滑动与九宫格使用。
      * 返回按时间升序的图片消息列表（可能为空）；宿主不可用/失败返回 null。阻塞，需在 IO 线程调用。
      */

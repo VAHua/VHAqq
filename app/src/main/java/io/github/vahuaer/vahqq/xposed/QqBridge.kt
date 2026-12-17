@@ -263,6 +263,7 @@ internal object QqBridge {
     /** 视频消息缩略图缺失时，用 RichMedia 请求一次缩略图下载（downType=1）。 */
     /** 触发内核下载语音（QQ PttMsgItem.h2 同款 RichMediaElementGetReq）。 */
     private fun requestPttDownload(record: Any, msgId: Long, elementId: Long) {
+        if (isMappingSideEffectsSuppressed()) return
         if (!isHost || msgId == 0L || elementId == 0L) return
         val service = msgService ?: return
         val cl = hostClassLoader() ?: return
@@ -297,6 +298,7 @@ internal object QqBridge {
      * downSourceType=1, triggerType=1}。之前误用 downloadType=1（下载视频本体），所以缩略图一直不来。
      */
     private fun requestVideoThumb(chatId: String, msgId: Long, elementId: Long) {
+        if (isMappingSideEffectsSuppressed()) return
         val service = msgService ?: return
         val meta = chatMeta[chatId] ?: return
         val cl = hostClassLoader() ?: return
@@ -597,6 +599,7 @@ internal object QqBridge {
 
     /** 聊天记录里的图片拿不到本地路径时，直接用 originImageUrl 下载缩略图。 */
     private fun requestImageUrlDownload(msgId: Long, elementId: Long, url: String) {
+        if (isMappingSideEffectsSuppressed()) return
         val key = "$msgId:$elementId"
         if (!urlImageDownloadStarted.add(key)) return
         val context = appContext() ?: return
@@ -2469,6 +2472,7 @@ internal object QqBridge {
      * 再调 forceDownloadAvatar(uid) / forceDownloadAvatarByUin(uin)。
      */
     private fun requestAvatarDownload(uid: String?, uin: Long) {
+        if (isMappingSideEffectsSuppressed()) return
         val key = uid?.takeIf { it.isNotBlank() } ?: if (uin != 0L) "uin:$uin" else return
         if (!avatarDownloadRequested.add(key)) return
         val service = nativeAvatarService ?: return
@@ -3084,6 +3088,44 @@ internal object QqBridge {
     // 图片查看器原图（loadChatImageOriginal）：PicElement.sourcePath → 内核原图下载 → HTTP 兜底
     // ---------------------------------------------------------------------
 
+    // ---- 图片查看器会话/取消：退出查看器或滑走页面时立即停止历史扫描与在途原图下载，避免后台流量 ----
+    private val imageViewerSessionCancelled = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicBoolean>()
+    private val cancelledImageViewerRequests: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    private val activeImageViewerConnections =
+        ConcurrentHashMap<Long, Pair<String, java.net.HttpURLConnection>>()
+
+    fun beginImageViewerSession(chatId: String) {
+        if (chatId.isBlank()) return
+        imageViewerSessionCancelled[chatId] = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
+    fun endImageViewerSession(chatId: String) {
+        if (chatId.isBlank()) return
+        imageViewerSessionCancelled[chatId]?.set(true)
+        // 立即断开该会话的在途 HTTP 原图下载（阻塞 read 会被 disconnect 打断）。
+        activeImageViewerConnections.entries.forEach { (requestId, value) ->
+            if (value.first == chatId) {
+                activeImageViewerConnections.remove(requestId)?.second?.let { conn ->
+                    runCatching { conn.disconnect() }
+                }
+            }
+        }
+        Log.i(TAG, "imageViewer: end session chat=$chatId (history scan/original downloads cancelled)")
+    }
+
+    fun cancelImageViewerRequest(requestId: Long) {
+        if (requestId == 0L) return
+        cancelledImageViewerRequests.add(requestId)
+        if (cancelledImageViewerRequests.size > 1024) cancelledImageViewerRequests.clear()
+        activeImageViewerConnections.remove(requestId)?.second?.let { conn ->
+            runCatching { conn.disconnect() }
+        }
+    }
+
+    private fun isImageViewerLoadCancelled(chatId: String, requestId: Long): Boolean =
+        imageViewerSessionCancelled[chatId]?.get() == true ||
+            (requestId != 0L && requestId in cancelledImageViewerRequests)
+
     /** 原图缓存目录：cacheDir/m3tim_origin（与气泡缩略图缓存 m3tim_richmedia 分开）。 */
     private fun originImageCacheDir(context: android.content.Context): java.io.File =
         java.io.File(context.cacheDir, "m3tim_origin").apply { mkdirs() }
@@ -3096,8 +3138,20 @@ internal object QqBridge {
             ?.absolutePath
     }
 
-    /** 按 URL 同步下载原图到 cacheDir/m3tim_origin（HTTP 兜底，流式写文件）。 */
-    private fun downloadOriginImageByUrl(msgId: Long, elementId: Long, url: String): String? {
+    /**
+     * 按 URL 同步下载原图到 cacheDir/m3tim_origin（HTTP 兜底，流式写文件）。
+     * 支持取消：`cancelled` 为 true 或调用 cancelImageViewerRequest/endImageViewerSession 时
+     * 立即停止并删除半成品文件，不再继续消耗流量。
+     */
+    private fun downloadOriginImageByUrl(
+        chatId: String,
+        msgId: Long,
+        elementId: Long,
+        url: String,
+        requestId: Long = 0L,
+        cancelled: () -> Boolean = { false },
+    ): String? {
+        if (cancelled()) return null
         val context = appContext() ?: return null
         val target = java.io.File(
             originImageCacheDir(context),
@@ -3118,17 +3172,45 @@ internal object QqBridge {
                 "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) " +
                     "Version/4.0 Chrome/126.0 Mobile Safari/537.36",
             )
-            connection.inputStream.use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
+            if (requestId != 0L) activeImageViewerConnections[requestId] = chatId to connection
+            var aborted = false
+            try {
+                connection.inputStream.use { input ->
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        while (true) {
+                            if (cancelled()) {
+                                aborted = true
+                                break
+                            }
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            if (read > 0) output.write(buffer, 0, read)
+                        }
+                    }
+                }
+            } finally {
+                if (requestId != 0L) activeImageViewerConnections.remove(requestId)
             }
             connection.disconnect()
-            target.takeIf { it.isFile && it.length() > 0L }?.absolutePath
-        }.onFailure {
-            Log.w(
-                TAG,
-                "imageOriginal: http download failed msg=$msgId elem=$elementId " +
-                    "${it.javaClass.simpleName} ${it.message}",
-            )
+            if (aborted || cancelled()) {
+                runCatching { target.delete() }
+                Log.i(TAG, "imageOriginal: http cancelled msg=$msgId elem=$elementId")
+                null
+            } else {
+                target.takeIf { it.isFile && it.length() > 0L }?.absolutePath
+            }
+        }.onFailure { t ->
+            if (cancelled()) {
+                runCatching { target.delete() }
+                Log.i(TAG, "imageOriginal: http cancelled msg=$msgId elem=$elementId")
+            } else {
+                Log.w(
+                    TAG,
+                    "imageOriginal: http download failed msg=$msgId elem=$elementId " +
+                        "${t.javaClass.simpleName} ${t.message}",
+                )
+            }
         }.getOrNull()
     }
 
@@ -3210,7 +3292,28 @@ internal object QqBridge {
      * b) 内核原图下载 downloadType=1（≤8s 轮询）c) originImageUrl HTTP 下载。
      * 返回前校验文件可读且 size>0；失败返回 null（日志 `imageOriginal: ... failed`）。
      */
-    fun loadChatImageOriginal(chatId: String, msgId: Long, elementId: Long): String? {
+    fun loadChatImageOriginal(chatId: String, msgId: Long, elementId: Long): String? =
+        loadChatImageOriginalInternal(chatId, msgId, elementId, requestId = 0L)
+
+    /** 可取消版本：查看器页面滑走/退出时通过 requestId 立即终止轮询与 HTTP 下载。 */
+    fun loadChatImageOriginalCancellable(
+        chatId: String,
+        msgId: Long,
+        elementId: Long,
+        requestId: Long,
+    ): String? = loadChatImageOriginalInternal(chatId, msgId, elementId, requestId)
+
+    private fun loadChatImageOriginalInternal(
+        chatId: String,
+        msgId: Long,
+        elementId: Long,
+        requestId: Long,
+    ): String? {
+        val cancelled: () -> Boolean = { isImageViewerLoadCancelled(chatId, requestId) }
+        if (cancelled()) {
+            Log.i(TAG, "imageOriginal: skipped (cancelled) chat=$chatId msg=$msgId elem=$elementId")
+            return null
+        }
         if (!isHost) return null
         if (!ensureServices()) return null
         // 贴纸消息没有 PicElement：直接复用 MarketFace 解析/下载（本地已下载则秒回）。
@@ -3265,7 +3368,11 @@ internal object QqBridge {
                 return sourcePath
             }
         }
-        // b) 内核原图下载（downloadType=1），等待 ≤8s
+        if (cancelled()) {
+            Log.i(TAG, "imageOriginal: cancelled before download chat=$chatId msg=$msgId elem=$elementId")
+            return null
+        }
+        // b) 内核原图下载（downloadType=1），等待 ≤2.5s
         val requested = requestOriginalImageDownload(chatId, msgId, elementId)
         Log.i(
             TAG,
@@ -3276,6 +3383,10 @@ internal object QqBridge {
             val deadline = perfUptime() + 2_500L
             var lastPoll = 0L
             while (perfUptime() < deadline) {
+                if (cancelled()) {
+                    Log.i(TAG, "imageOriginal: cancelled chat=$chatId msg=$msgId elem=$elementId")
+                    return null
+                }
                 downloadedImageOrig[msgId]?.takeIf { pathUsable(it) }?.let {
                     logImageOriginal(chatId, msgId, elementId, it, 1)
                     return it
@@ -3306,14 +3417,18 @@ internal object QqBridge {
                     "waited=${perfUptime() - started}ms",
             )
         }
-        // c) HTTP 兜底：PicElement.originImageUrl
+        // c) HTTP 兜底：PicElement.originImageUrl（退出/滑走时取消，不再后台下载）
         val originUrl = (pic?.let { invokeGetter(it, "getOriginImageUrl") } as? String)
             ?.takeIf { it.startsWith("http", ignoreCase = true) }
-        if (originUrl != null) {
-            downloadOriginImageByUrl(msgId, elementId, originUrl)?.let {
+        if (originUrl != null && !cancelled()) {
+            downloadOriginImageByUrl(chatId, msgId, elementId, originUrl, requestId, cancelled)?.let {
                 logImageOriginal(chatId, msgId, elementId, it, 2)
                 return it
             }
+        }
+        if (cancelled()) {
+            Log.i(TAG, "imageOriginal: cancelled chat=$chatId msg=$msgId elem=$elementId")
+            return null
         }
         // d) 最后再读一次 sourcePath（即使比缩略图小也优先于缩略图）
         val finalSource = (pic?.let { invokeGetter(it, "getSourcePath") } as? String)
@@ -4584,9 +4699,64 @@ internal object QqBridge {
         }
     }
 
-    /** 读取某个会话最近 [count] 条消息；失败返回 null。阻塞，需在 IO 线程调用。 */
-    fun loadMessages(chatId: String, count: Int = 40): List<ChatMessage>? {
+    /** 等待内核回调，期间每 100ms 检查一次取消（退出图片查看器时快速停止等待）。 */
+    private fun awaitLatchWithCancel(
+        latch: CountDownLatch,
+        timeoutMs: Long,
+        shouldCancel: (() -> Boolean)?,
+    ): Boolean {
+        if (shouldCancel == null) {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            return true
+        }
+        val deadline = perfUptime() + timeoutMs
+        while (perfUptime() < deadline) {
+            if (shouldCancel()) return false
+            if (latch.await(100L, TimeUnit.MILLISECONDS)) return true
+        }
+        return !shouldCancel()
+    }
+
+    /**
+     * 图片查看器历史扫描期间抑制映射副作用（不触发头像 / ARK 预览 / 语音 / 视频缩略图 / 图片 URL /
+     * 表情包 / 红包状态等任何下载或异步请求），保证退出查看器后不再有后台流量。
+     */
+    private val galleryMappingSuppression = ThreadLocal<Boolean>()
+    private fun isMappingSideEffectsSuppressed(): Boolean = galleryMappingSuppression.get() == true
+    private inline fun <T> withoutMappingSideEffects(block: () -> T): T {
+        val prev = galleryMappingSuppression.get()
+        galleryMappingSuppression.set(true)
+        return try {
+            block()
+        } finally {
+            if (prev == null) galleryMappingSuppression.remove() else galleryMappingSuppression.set(prev)
+        }
+    }
+
+    /**
+     * 读取某个会话最近 [count] 条消息；失败返回 null。阻塞，需在 IO 线程调用。
+     * [triggerDownloads]=false 供图片查看器历史扫描使用：不批量触发内核媒体下载、不触发映射副作用
+     * （头像/ARK 预览/表情/红包等，改为查看时按页按需加载）。
+     * [shouldCancel] 返回 true 时尽快中止等待并返回 null（退出查看器停止后台流量）。
+     */
+    fun loadMessages(
+        chatId: String,
+        count: Int = 40,
+        triggerDownloads: Boolean = true,
+        shouldCancel: (() -> Boolean)? = null,
+    ): List<ChatMessage>? {
+        if (triggerDownloads) return loadMessagesInternal(chatId, count, true, shouldCancel)
+        return withoutMappingSideEffects { loadMessagesInternal(chatId, count, false, shouldCancel) }
+    }
+
+    private fun loadMessagesInternal(
+        chatId: String,
+        count: Int,
+        triggerDownloads: Boolean,
+        shouldCancel: (() -> Boolean)?,
+    ): List<ChatMessage>? {
         if (!isHost) return null
+        if (shouldCancel?.invoke() == true) return null
         if (!ensureServices()) return null
         val contact = contacts[chatId] ?: return null
         val service = msgService ?: return null
@@ -4613,16 +4783,21 @@ internal object QqBridge {
                 it.name == "getAioFirstViewLatestMsgs" && it.parameterCount == 3
             } ?: return null
             method.invoke(service, contact, count, callback)
-            latch.await(2_500L, TimeUnit.MILLISECONDS)
+            if (!awaitLatchWithCancel(latch, 2_500L, shouldCancel)) {
+                Log.i(TAG, "loadMessages($chatId): cancelled")
+                return null
+            }
+            if (shouldCancel?.invoke() == true) return null
             if (errCode != 0) {
                 Log.w(TAG, "loadMessages($chatId) err=$errCode")
                 if (records.isEmpty()) return null
             }
-            triggerMissingImageDownloads(chatId, records)
+            if (triggerDownloads) triggerMissingImageDownloads(chatId, records)
             // 通话记录（AVRecordElement）的 getMsgSeq() 返回 0，sortTime 只剩雪花 msgId（比 seq 大得多），
             // 只按 sortTime 排会把这些消息全部挤到列表末尾。这里改为时间优先、seq 兜底。
             val mapped = records.mapNotNull { record -> mapMsgRecord(chatId, record) }
                 .sortedWith(compareBy({ it.timeMillis }, { it.sortTime }))
+            if (shouldCancel?.invoke() == true) return null
             var previousTime = 0L
             val messages = mapped.map { item ->
                 val timeMillis = item.timeMillis
@@ -4722,8 +4897,24 @@ internal object QqBridge {
      * 返回「累计已加载的更早消息（升序）」；返回空列表表示没有更早的消息了。
      * 阻塞，需在 IO 线程调用。
      */
-    fun loadOlderMessages(chatId: String, count: Int = 40): List<ChatMessage>? {
+    fun loadOlderMessages(
+        chatId: String,
+        count: Int = 40,
+        triggerDownloads: Boolean = true,
+        shouldCancel: (() -> Boolean)? = null,
+    ): List<ChatMessage>? {
+        if (triggerDownloads) return loadOlderMessagesInternal(chatId, count, true, shouldCancel)
+        return withoutMappingSideEffects { loadOlderMessagesInternal(chatId, count, false, shouldCancel) }
+    }
+
+    private fun loadOlderMessagesInternal(
+        chatId: String,
+        count: Int,
+        triggerDownloads: Boolean,
+        shouldCancel: (() -> Boolean)?,
+    ): List<ChatMessage>? {
         if (!isHost) return null
+        if (shouldCancel?.invoke() == true) return null
         if (!ensureServices()) return null
         val contact = contacts[chatId] ?: return null
         val service = msgService ?: return null
@@ -4755,7 +4946,11 @@ internal object QqBridge {
                 it.name == "getMsgsBySeqAndCount" && it.parameterCount == 5
             } ?: return null
             method.invoke(service, contact, state.nextSeq, count, true, callback)
-            latch.await(2_500L, TimeUnit.MILLISECONDS)
+            if (!awaitLatchWithCancel(latch, 2_500L, shouldCancel)) {
+                Log.i(TAG, "loadOlderMessages($chatId): cancelled")
+                return null
+            }
+            if (shouldCancel?.invoke() == true) return null
             if (errCode != 0) {
                 Log.w(TAG, "loadOlderMessages($chatId) err=$errCode")
                 if (records.isEmpty()) return cachedOlderMessages(chatId, state)
@@ -4768,6 +4963,7 @@ internal object QqBridge {
                     if (seq <= 0L || seq >= cursor) null else mapMsgRecord(chatId, record)
                 }
                 .sortedWith(compareBy({ it.timeMillis }, { it.sortTime }))
+            if (shouldCancel?.invoke() == true) return null
             if (older.isEmpty()) {
                 state.nextSeq = 0L
                 Log.i(TAG, "loadOlderMessages($chatId): no more")
@@ -4784,7 +4980,7 @@ internal object QqBridge {
                 id != 0L && id !in cursorIds
             }
             synchronized(state.rawRecords) { state.rawRecords.addAll(0, newRecords) }
-            triggerMissingImageDownloads(chatId, records)
+            if (triggerDownloads) triggerMissingImageDownloads(chatId, records)
             state.nextSeq = older.map { it.message.seq }.filter { it > 0L }.minOrNull() ?: 0L
             Log.i(
                 TAG,
@@ -4851,13 +5047,37 @@ internal object QqBridge {
             messages?.forEach { addMedia(it) }
         }
 
+        // 退出图片查看器会置位会话取消标记：每页前/等待回调期间检查，尽快停止历史扫描。
+        val sessionCancelled: () -> Boolean = { imageViewerSessionCancelled[chatId]?.get() == true }
+        if (sessionCancelled()) {
+            Log.i(TAG, "loadAllChatImages($chatId): cancelled before start")
+            return null
+        }
         // 最近一页（最多 100 条）先收进来，补齐首屏 40 条之外的最近图片/视频。
-        collect(runCatching { loadMessages(chatId, 100) }.getOrNull())
+        // 注意：历史扫描只读消息记录，不调用 triggerMissingImageDownloads 批量下载缩略图/原图，
+        // 否则会把整个会话历史图片全部加入内核下载队列（退出页面后仍持续跑流量）；媒体改为查看时按页按需加载。
+        collect(runCatching {
+            loadMessages(chatId, 100, triggerDownloads = false, shouldCancel = sessionCancelled)
+        }.getOrNull())
+        if (sessionCancelled()) {
+            Log.i(TAG, "loadAllChatImages($chatId): cancelled after first page")
+            return null
+        }
         val deadline = perfUptime() + 8_000L
         var lastOlderSize = -1
         var steps = 0
         while (steps < 80 && perfUptime() < deadline) {
-            val older = runCatching { loadOlderMessages(chatId, 100) }.getOrNull() ?: break
+            if (sessionCancelled()) {
+                Log.i(TAG, "loadAllChatImages($chatId): cancelled steps=$steps")
+                return null
+            }
+            val older = runCatching {
+                loadOlderMessages(chatId, 100, triggerDownloads = false, shouldCancel = sessionCancelled)
+            }.getOrNull() ?: break
+            if (sessionCancelled()) {
+                Log.i(TAG, "loadAllChatImages($chatId): cancelled steps=$steps")
+                return null
+            }
             collect(older)
             if (older.size == lastOlderSize) break
             lastOlderSize = older.size
@@ -4869,7 +5089,8 @@ internal object QqBridge {
         Log.i(
             TAG,
             "loadAllChatImages($chatId): total=${result.size} images=${result.count { it.type == ChatMessageType.IMAGE }} " +
-                "videos=${result.count { it.type == ChatMessageType.VIDEO }} steps=$steps olderSize=$lastOlderSize",
+                "videos=${result.count { it.type == ChatMessageType.VIDEO }} steps=$steps olderSize=$lastOlderSize " +
+                "downloads=off",
         )
         return result
     }
@@ -10808,6 +11029,7 @@ internal object QqBridge {
      * 下载是异步的，本次返回 null，下一次 loadMessages 轮询时命中缓存。
      */
     private fun arkPreviewPath(url: String): String? {
+        if (isMappingSideEffectsSuppressed()) return null
         if (url.isBlank()) return null
         if (!url.startsWith("http", ignoreCase = true)) return null
         arkPreviewCache[url]?.takeIf { pathUsable(it) }?.let { return it }
@@ -10895,6 +11117,7 @@ internal object QqBridge {
     private fun redPacketStateText(listId: String): String {
         if (listId.isBlank()) return ""
         redPacketStateCache[listId]?.let { return it }
+        if (isMappingSideEffectsSuppressed()) return ""
         // 同步快查（部分 QQ 版本有本地缓存可立即返回）。
         val sync = runCatching {
             val cl = hostClassLoader() ?: return ""
@@ -12005,7 +12228,7 @@ internal object QqBridge {
                     break
                 }
             }
-            if (path == null) {
+            if (path == null && !isMappingSideEffectsSuppressed()) {
                 for (id in ids) {
                     val downloaded = downloadPackEmojiByHttp(packStr, id, width, height)
                     if (downloaded != null) {
@@ -25974,6 +26197,20 @@ internal class QqMessageSource : MessageSource {
 
     override fun loadChatImageOriginal(chatId: String, msgId: Long, elementId: Long): String? =
         QqBridge.loadChatImageOriginal(chatId, msgId, elementId)
+
+    override fun loadChatImageOriginalCancellable(
+        chatId: String,
+        msgId: Long,
+        elementId: Long,
+        requestId: Long,
+    ): String? = QqBridge.loadChatImageOriginalCancellable(chatId, msgId, elementId, requestId)
+
+    override fun beginImageViewerSession(chatId: String) = QqBridge.beginImageViewerSession(chatId)
+
+    override fun endImageViewerSession(chatId: String) = QqBridge.endImageViewerSession(chatId)
+
+    override fun cancelChatImageViewerRequest(requestId: Long) =
+        QqBridge.cancelImageViewerRequest(requestId)
 
     override fun startSystemVoiceRecord(chatId: String): Boolean =
         QqBridge.startSystemVoiceRecord(chatId)

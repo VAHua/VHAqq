@@ -105,6 +105,9 @@ import kotlin.math.roundToInt
 /** 查看器底图（不缩放时显示）：最长边最多解码到 2560px，兼顾清晰度与显存。 */
 private const val ViewerBaseMaxSide = 2560
 
+/** 查看器单页原图请求序号：页面滑走/退出时用唯一 requestId 取消在途轮询与 HTTP 下载。 */
+private val imageViewerRequestSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
 /** 放大后区域解码的像素上限（再大就继续按 2 的幂降采样，避免 OOM）。 */
 private const val ViewerRegionMaxPixels = 24_000_000L
 
@@ -206,7 +209,22 @@ fun ChatImageScreen(
     var showGallery by remember { mutableStateOf(false) }
     var currentScale by remember { mutableFloatStateOf(1f) }
 
+    // 进入查看器登记会话；退出页面/销毁时立即结束会话（停止历史扫描、断开在途 HTTP 下载、停止轮询），
+    // 避免离开查看器后仍继续跑后台流量。
+    DisposableEffect(chatId) {
+        val source = AppDataSources.messageSource
+        if (chatId.isNotBlank() && source != null) {
+            runCatching { source.beginImageViewerSession(chatId) }
+        }
+        onDispose {
+            if (chatId.isNotBlank() && source != null) {
+                runCatching { source.endImageViewerSession(chatId) }
+            }
+        }
+    }
+
     // 加载该会话完整历史图片（聊天页当前只加载了最近几十条）；结果合并到相册并保持当前查看的图片不变。
+    // 历史扫描只读消息记录，不触发内核媒体批量下载；退出页面会被 endImageViewerSession 立即取消。
     LaunchedEffect(chatId) {
         if (chatId.isBlank()) return@LaunchedEffect
         val source = AppDataSources.messageSource ?: return@LaunchedEffect
@@ -405,23 +423,49 @@ private fun ChatImagePage(
     var regionRect by remember(key) { mutableStateOf<IntRect?>(null) }
     var regionDecoder by remember(key) { mutableStateOf<BitmapRegionDecoder?>(null) }
 
-    // 宿主 + 有 msgId/elementId 时后台拉原图；失败静默保持缩略图。
-    LaunchedEffect(key) {
+    // 宿主 + 有 msgId/elementId 且为当前页时后台拉原图；失败静默保持缩略图。
+    // 仅当前页触发（HorizontalPager 会预组合相邻页，避免滑动时批量下载）；
+    // 页面滑走/切换/退出时 DisposableEffect 立即取消该请求，停止后台流量。
+    val originalRequestId = remember(key, isCurrent) {
+        if (isCurrent) imageViewerRequestSeq.incrementAndGet() else 0L
+    }
+    DisposableEffect(key, isCurrent, originalRequestId) {
+        onDispose {
+            if (originalRequestId != 0L) {
+                runCatching {
+                    AppDataSources.messageSource?.cancelChatImageViewerRequest(originalRequestId)
+                }
+            }
+        }
+    }
+    LaunchedEffect(key, isCurrent, originalRequestId) {
+        if (!isCurrent || originalRequestId == 0L) {
+            originalLoading = false
+            return@LaunchedEffect
+        }
         if (AppDataSources.messageSource == null) return@LaunchedEffect
         if (item.chatId.isBlank() || item.msgId == 0L || item.elementId == 0L) return@LaunchedEffect
         originalLoading = true
-        val loadedPath = withContext(Dispatchers.IO) {
-            runCatching {
-                AppDataSources.messageSource?.loadChatImageOriginal(item.chatId, item.msgId, item.elementId)
-            }.getOrNull()
-        }
-        if (!loadedPath.isNullOrBlank() && File(loadedPath).isFile) {
-            if (withContext(Dispatchers.IO) { isAnimatedImageFile(loadedPath) }) {
-                animatedOriginalPath = loadedPath
+        try {
+            val loadedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    AppDataSources.messageSource?.loadChatImageOriginalCancellable(
+                        item.chatId,
+                        item.msgId,
+                        item.elementId,
+                        originalRequestId,
+                    )
+                }.getOrNull()
             }
-            originalPath = loadedPath
+            if (!loadedPath.isNullOrBlank() && File(loadedPath).isFile) {
+                if (withContext(Dispatchers.IO) { isAnimatedImageFile(loadedPath) }) {
+                    animatedOriginalPath = loadedPath
+                }
+                originalPath = loadedPath
+            }
+        } finally {
+            originalLoading = false
         }
-        originalLoading = false
     }
 
     val displayPath = originalPath ?: item.imagePath

@@ -1,3 +1,14 @@
+### 2026-12-18 VHAqq 0.9.11（退出图片查看器停止后台流量 + 按住说话浮层美化动画）
+
+- **退出图片查看器/查看所有图片后停止后台流量**：
+  - `QqBridge.kt` 新增 `beginImageViewerSession(chatId)` / `endImageViewerSession(chatId)` / `cancelImageViewerRequest(requestId)` / `loadChatImageOriginalCancellable(...)`；会话取消标记 `imageViewerSessionCancelled` + 单页请求取消集合 + 在途 HTTP 连接表 `activeImageViewerConnections`，退出时置位并 `disconnect()` 在途连接。
+  - `loadAllChatImages` 历史扫描改为 `loadMessages(..., triggerDownloads=false, shouldCancel)` / `loadOlderMessages(..., triggerDownloads=false, shouldCancel)`：不调用 `triggerMissingImageDownloads`；配合 `awaitLatchWithCancel` 每 100ms 检查取消，退出页面后立即停止后续分页等待；日志 `loadAllChatImages(... downloads=off)` / `cancelled`。
+  - `galleryMappingSuppression`（ThreadLocal `withoutMappingSideEffects`）在扫描映射期间抑制所有下载/异步副作用：头像 `requestAvatarDownload`、ARK 预览 `arkPreviewPath`、语音 `requestPttDownload`、视频缩略图 `requestVideoThumb`、图片 URL `requestImageUrlDownload`、表情包 HTTP、红包状态异步查询；避免扫全历史时把整会话媒体加入内核下载队列。
+  - `loadChatImageOriginal` 拆为 `loadChatImageOriginalInternal`：等待循环、HTTP 兜底 `downloadOriginImageByUrl` 支持取消并删除半成品文件；`ChatImageScreen` 在 `DisposableEffect(chatId)` 登记/结束会话；`ChatImagePage` 仅当前页触发原图请求，页面滑走/退出用 `DisposableEffect(key, isCurrent, requestId)` 立即 `cancelChatImageViewerRequest`。
+  - `MessageSource` 新增 `beginImageViewerSession` / `endImageViewerSession` / `loadChatImageOriginalCancellable` / `cancelChatImageViewerRequest` 默认空实现并在 `QqBridge` 适配器实现。
+- **按住说话浮层美化 + 动画**：重写 `VoiceRecordOverlay.kt`：渐变暗色蒙层；顶部渐变气泡带呼吸缩放、柔光光晕、纵向渐变双波叠加动态波形、录音计时条（红点呼吸 + 分秒计时）；底部「取消 / 滑到这里 转文字」悬浮胶囊与「松开 发送」胶囊，使用 `animateFloatAsState` 弹性放大、`animateColorAsState` 配色过渡、`AnimatedContent` 切换图标与文字；`voiceHoldZoneAtRoot` 按新布局与 `navInsetPx` 精确换算区域。
+- 版本 bump：versionCode 27 / versionName 0.9.11，`module.prop` 同步；新 release tag `27-0.9.11`。
+
 ### 2026-12-17 VHAqq 0.9.10（按住说话 QQ 浮层 + 语音转文字 + 直接看视频可左右滑动）
 
 - **按住说话浮层 QQ 化 + 震动反馈**：新增共享 `ui/screen/chat/VoiceRecordOverlay.kt`（Material/Miuix 共用）：暗色蒙层 + 顶部动态波形气泡 + 底部「取消 / 滑到这里 转文字」胶囊 + 底部「松开 发送」条（按所在区域变为「松开 取消 / 松开 转文字」）。`rememberVoiceHoldModifier` 在输入栏「按住 说话」区域追踪手指屏幕坐标：按下/跨区/松手分别调用 `performVoiceHaptic`（Vibrator 单次/双脉冲，失败回退 `View.performHapticFeedback`）；`ChatDetailScreen` 新增 `voiceOverlayVisible/voiceZone/onTranscribeVoiceRecord/onVoiceZoneChange` 状态并下发给两套 UI。

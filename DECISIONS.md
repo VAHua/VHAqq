@@ -112,3 +112,13 @@
 - **语音转文字**：不引入第三方识别服务，复用 QQ 内核已有的 `IKernelMsgService.translatePtt2Text(msgId, contact, msgElement, IOperateCallback)`（与 QQ 自带语音转文字同一链路）。因为该接口只接受已入库消息，流程为：按原链路发送语音 → 在 `getAioFirstViewLatestMsgs` 里按 md5 / 文件名定位刚发的 PTT → 调 `translatePtt2Text` → 轮询 `getMsgsByMsgId` 取 `PttElement.text` → 先发文字再 `recallMessage` 撤回原语音。转文字失败 / 不支持 / 超时保留原语音并返回码 1，绝不让语音丢失；`MessageSource.stopVoiceRecordAsText(): Int` 返回 2/1/0 供 UI Toast 提示。日志统一 `voice2text:`。
 - **直接点击视频可滑动**：扩展 `Route.ChatImage` 携带 `isVideo/videoPath/videoWidth/videoHeight`，`openVideoMessage` 不再直接推 `Route.ChatVideo`，而是推 `Route.ChatImage` 进入 `ChatImageScreen` 混合 `HorizontalPager` 并定位到该视频页；点视频页播放按钮再进 `Route.ChatVideo`。这样直接看视频与从图片滑到视频是同一条可左右滑动的浏览链路（快照缺该视频时 `ChatImageScreen` 会补入，并用气泡抽帧缩略图补齐空封面）。
 - **影响文件**：`ui/screen/chat/VoiceRecordOverlay.kt`（新增）、`ChatDetailScreen.kt`、`ChatDetailMaterial.kt`、`ChatDetailMiuix.kt`、`ChatImageScreen.kt`、`ui/navigation3/Routes.kt`、`ui/ModernQQRoot.kt`、`data/source/AppDataSources.kt`、`xposed/QqBridge.kt`、`AndroidManifest.xml`、`res/values/strings.xml`、`app/build.gradle.kts`、`META-INF/xposed/module.prop`。
+
+## 决策 14：退出图片查看器停止后台流量 + 按住说话浮层视觉升级（2026-12-18）
+
+- **背景**：用户反馈打开图片后「查看所有图片」/相册即使退出页面仍在后台跑流量；同时希望按住说话浮层更好看并加入动画。
+- **停流量方案**：根因有四处：① `loadAllChatImages` 复用 `loadMessages/loadOlderMessages` 时每页调用 `triggerMissingImageDownloads`，把整会话历史图片/视频缩略图加入内核下载队列；② `mapMsgRecord` 在扫描每条历史消息时触发头像、ARK 预览、语音 PTT、视频缩略图、图片 URL、表情包 HTTP、红包状态异步等映射副作用；③ 历史分页等待（`latch.await`、2.5s/8s）不可取消，退出后协程取消无法中断阻塞 IO 循环；④ 每页 `loadChatImageOriginal` 在 `HorizontalPager` 预组合相邻页时也会触发内核原图下载与最长 25s 的 HTTP 兜底下载，退出后仍继续。修复：
+  - 历史扫描专用 `triggerDownloads=false` + `withoutMappingSideEffects`（ThreadLocal 抑制全部映射下载副作用），不加入内核下载队列；媒体完全按当前页按需加载。
+  - 新增查看器会话（`begin/endImageViewerSession`）与单页请求（`cancelChatImageViewerRequest` / `loadChatImageOriginalCancellable`）取消机制：取消标记 + 在途 `HttpURLConnection` 表（取消时 `disconnect()` 并删除半成品）；`awaitLatchWithCancel` 分片等待 100ms 检查取消；`ChatImageScreen` 的 `DisposableEffect(chatId)` 在退出时结束会话，`ChatImagePage` 仅在 `isCurrent` 时拉原图并用 `DisposableEffect(key, isCurrent, requestId)` 取消旧请求。
+  - 取舍：查看历史较旧图片时不再预先下载整会话缩略图，改由当前页原图加载展示（进入页面后略慢但彻底消除后台流量）；视频旧封面若本地无缓存则可能只显示播放按钮，点击播放仍可按需拉取。
+- **浮层美化**：`VoiceRecordOverlay.kt` 重写为渐变蒙层 + 渐变气泡/呼吸光晕/双波动态波形/计时条 + 悬浮胶囊（取消/转文字/松开）的视觉；动画使用 Compose 无限动画（波形相位、呼吸缩放、光晕与红点呼吸）、`animateFloatAsState` 弹性缩放、`animateColorAsState` 配色过渡、`AnimatedContent` 图标/文案切换；`voiceHoldZoneAtRoot` 同步适配新布局与 `navigationBars` inset。
+- **影响文件**：`xposed/QqBridge.kt`、`data/source/AppDataSources.kt`、`ui/screen/chat/ChatImageScreen.kt`、`ui/screen/chat/VoiceRecordOverlay.kt`、`app/build.gradle.kts`、`META-INF/xposed/module.prop`、`README.md`、`HANDOFF.md`、`TODO.md`。

@@ -1,3 +1,10 @@
+## 2026-12-18 VHAqq 0.9.11 待真机验收
+
+- [x] 图片查看器退出停流量：历史扫描 `downloads=off` + 取消检查；映射副作用抑制（头像/ARK 预览/语音/视频缩略图/图片 URL/表情/红包）；退出即结束会话并断开在途 HTTP 原图下载；仅当前页按需拉原图、切页取消。
+- [x] 按住说话浮层美化：渐变蒙层、渐变气泡+呼吸光晕+动态波形+计时条、悬浮胶囊按钮弹性放大/配色过渡/图标切换动画。
+- [ ] 真机确认打开图片/查看所有图片退出后通知栏网络流量归零，日志无后续 `imageOriginal: http download` / `ark preview download` / `pttDownload` / `requested video thumb` / `getRichMediaElement` 请求（过滤 `ModernQQ` 搜 `imageViewer: end session`、`loadAllChatImages`、`downloads=off`）。
+- [ ] 真机确认按住说话浮层观感、计时条、波形/气泡/胶囊动画与跨区手势手感（新布局下区域是否准确）。
+
 ## 2026-12-17 VHAqq 0.9.10 待真机验收
 
 - [x] 按住说话浮层：顶部波形气泡 + 底部取消 / 滑到这里 转文字 / 松开 发送，按下跨区松手震动反馈，Material/Miuix 共用 `VoiceRecordOverlay` 与 `rememberVoiceHoldModifier`。
