@@ -264,6 +264,10 @@ internal fun ChatDetailMaterial(
     onStartVoiceRecord: () -> Unit = {},
     onEndVoiceRecord: () -> Unit = {},
     onCancelVoiceRecord: () -> Unit = {},
+    onTranscribeVoiceRecord: () -> Unit = {},
+    onVoiceZoneChange: (VoiceHoldZone) -> Unit = {},
+    voiceOverlayVisible: Boolean = false,
+    voiceZone: VoiceHoldZone = VoiceHoldZone.Send,
     initialMessagesLoaded: Boolean = true,
     imeController: ChatImeController,
 ) {
@@ -624,6 +628,7 @@ internal fun ChatDetailMaterial(
         },
         LocalMessageSelection provides selectionState,
     ) {
+    Box(modifier = Modifier.fillMaxSize()) {
     ExpressiveScaffold(
         topBar = {
             if (selectionMode) {
@@ -775,6 +780,8 @@ internal fun ChatDetailMaterial(
                 onStartVoiceRecord = onStartVoiceRecord,
                 onEndVoiceRecord = onEndVoiceRecord,
                 onCancelVoiceRecord = onCancelVoiceRecord,
+                onTranscribeVoiceRecord = onTranscribeVoiceRecord,
+                onVoiceZoneChange = onVoiceZoneChange,
             )
             // 表情面板：与参考图一致，位于输入栏下方（占据键盘位）。
             AnimatedVisibility(
@@ -849,6 +856,8 @@ internal fun ChatDetailMaterial(
             }
         }
         }
+    }
+    VoiceRecordOverlay(visible = voiceOverlayVisible, zone = voiceZone)
     }
     }
 }
@@ -2272,6 +2281,8 @@ private fun ChatInputBarMaterial(
     onStartVoiceRecord: () -> Unit = {},
     onEndVoiceRecord: () -> Unit = {},
     onCancelVoiceRecord: () -> Unit = {},
+    onTranscribeVoiceRecord: () -> Unit = {},
+    onVoiceZoneChange: (VoiceHoldZone) -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -2281,6 +2292,25 @@ private fun ChatInputBarMaterial(
     val attachOpen = composer.panel == ChatPanel.Attach
     val emojiOpen = composer.panel == ChatPanel.Emoji
     var voicePressed by remember { mutableStateOf(false) }
+    val voiceHoldModifier = rememberVoiceHoldModifier(
+        onStart = {
+            voicePressed = true
+            onStartVoiceRecord()
+        },
+        onZoneChange = onVoiceZoneChange,
+        onRelease = { zone ->
+            voicePressed = false
+            when (zone) {
+                VoiceHoldZone.Cancel -> onCancelVoiceRecord()
+                VoiceHoldZone.Text -> onTranscribeVoiceRecord()
+                VoiceHoldZone.Send -> onEndVoiceRecord()
+            }
+        },
+        onCancelled = {
+            voicePressed = false
+            onCancelVoiceRecord()
+        },
+    )
     val onToggleVoiceMode = {
         if (composer.voiceMode) {
             composer.setVoiceInputMode(false)
@@ -2355,16 +2385,7 @@ private fun ChatInputBarMaterial(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    voicePressed = true
-                                    onStartVoiceRecord()
-                                    val up = waitForUpOrCancellation()
-                                    voicePressed = false
-                                    if (up != null) onEndVoiceRecord() else onCancelVoiceRecord()
-                                }
-                            },
+                            .then(voiceHoldModifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -2925,45 +2946,41 @@ private fun ArkCardBubbleMaterial(
 }
 
 /**
- * 视频气泡点击统一分支（M3E / Miuix 共用，行为与原先一致）：
- * 1) 本地 videoPath 是可读文件 → 本地播放；
- * 2) 无本地文件但 msgId/elementId 可查询内核 → 进播放页由 videoPlayUrl 拉在线 URL；
+ * 视频气泡点击统一分支（M3E / Miuix 共用）：
+ * 直接进入当前会话的图片/视频混合查看器并定位到该视频页（与从图片滑到视频同一套 Pager，
+ * 支持左右滑动切换上一张/下一张图片或视频；点视频页播放按钮再进 [Route.ChatVideo] 播放）：
+ * 1) 本地 videoPath 是可读文件 → 携带本地视频路径进入；
+ * 2) 无本地文件但 msgId/elementId 可查询内核 → 进查看器，播放时由 videoPlayUrl 拉在线 URL；
  * 3) 两者都没有 → Toast「视频暂无法播放」。
  */
 internal fun openVideoMessage(
     context: Context,
     message: ChatMessage,
     thumbnailPath: String,
-    onOpenPlayer: (Route.ChatVideo) -> Unit,
+    onOpenMedia: (Route.ChatImage) -> Unit,
 ) {
     val localPath = message.videoPath
     val localPlayable = !localPath.isNullOrBlank() &&
         runCatching { File(localPath).isFile }.getOrDefault(false)
     // 记录页消息用 chatRecordMsgId 查内核；聊天页普通视频退回 msgId。
     val queryMsgId = message.chatRecordMsgId.takeIf { it != 0L } ?: message.msgId
+    fun openGallery(videoPath: String) {
+        onOpenMedia(
+            Route.ChatImage(
+                imagePath = thumbnailPath,
+                chatId = message.chatId,
+                msgId = queryMsgId,
+                elementId = message.elementId,
+                isVideo = true,
+                videoPath = videoPath,
+                videoWidth = message.imageWidth,
+                videoHeight = message.imageHeight,
+            ),
+        )
+    }
     when {
-        localPlayable -> onOpenPlayer(
-            Route.ChatVideo(
-                videoPath = localPath.orEmpty(),
-                thumbnailPath = thumbnailPath,
-                chatId = message.chatId,
-                msgId = queryMsgId,
-                elementId = message.elementId,
-                videoWidth = message.imageWidth,
-                videoHeight = message.imageHeight,
-            ),
-        )
-        queryMsgId != 0L && message.elementId != 0L -> onOpenPlayer(
-            Route.ChatVideo(
-                videoPath = "",
-                thumbnailPath = message.videoThumbPath.orEmpty(),
-                chatId = message.chatId,
-                msgId = queryMsgId,
-                elementId = message.elementId,
-                videoWidth = message.imageWidth,
-                videoHeight = message.imageHeight,
-            ),
-        )
+        localPlayable -> openGallery(localPath.orEmpty())
+        queryMsgId != 0L && message.elementId != 0L -> openGallery("")
         else -> Toast.makeText(
             context,
             R.string.chat_video_cannot_play,
@@ -2992,7 +3009,7 @@ private fun VideoBubbleMaterial(message: ChatMessage, position: ChatBubblePositi
     val bitmap = rememberLocalImage(thumbPath, maxDimension = 512)
     val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest
     val placeholderContent = MaterialTheme.colorScheme.onSurfaceVariant
-    // 点击统一走共享分支（本地播放 / 在线 URL / 无法播放 Toast）。
+    // 点击统一走共享分支：进入可左右滑动的图片/视频混合查看器并定位到该视频页。
     val onVideoClick: () -> Unit = {
         openVideoMessage(
             context = context,

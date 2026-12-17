@@ -1,3 +1,10 @@
+### 2026-12-17 VHAqq 0.9.10（按住说话 QQ 浮层 + 语音转文字 + 直接看视频可左右滑动）
+
+- **按住说话浮层 QQ 化 + 震动反馈**：新增共享 `ui/screen/chat/VoiceRecordOverlay.kt`（Material/Miuix 共用）：暗色蒙层 + 顶部动态波形气泡 + 底部「取消 / 滑到这里 转文字」胶囊 + 底部「松开 发送」条（按所在区域变为「松开 取消 / 松开 转文字」）。`rememberVoiceHoldModifier` 在输入栏「按住 说话」区域追踪手指屏幕坐标：按下/跨区/松手分别调用 `performVoiceHaptic`（Vibrator 单次/双脉冲，失败回退 `View.performHapticFeedback`）；`ChatDetailScreen` 新增 `voiceOverlayVisible/voiceZone/onTranscribeVoiceRecord/onVoiceZoneChange` 状态并下发给两套 UI。
+- **语音转文字**：`MessageSource` 新增 `stopVoiceRecordAsText(): Int`（2=已转文字发送，1=转文字失败已按语音发送，0=录音失败/过短）；`QqBridge` 停止录音后先按原链路发送语音，用 `getAioFirstViewLatestMsgs` 按 md5/文件名匹配刚发送的 PTT 消息，调内核 `translatePtt2Text(msgId, contact, msgElement, cb)` 并轮询 `getMsgsByMsgId` 等 `PttElement.text`；成功后先发文字再 `recallMessage` 撤回原语音，失败保留语音；不支持/超时安全回退并打日志 `voice2text:`。`AndroidManifest.xml` 声明 `VIBRATE`。
+- **直接点击视频支持左右滑动**：`Route.ChatImage` 增加 `isVideo/videoPath/videoWidth/videoHeight`；`openVideoMessage` 改为把视频气泡点击路由到 `ChatImageScreen` 混合查看器并定位到该视频页（可左右滑到相邻图片/视频，点播放再进 `Route.ChatVideo`）；`ChatImageScreen` 初始化时若快照缺少该视频则补入/用气泡抽帧缩略图补齐封面。
+- 版本 bump：versionCode 26 / versionName 0.9.10，`module.prop` 同步；新 release tag `26-0.9.10`。
+
 ### 2026-12-17 VHAqq 0.9.9（QQ 风格语音输入栏 / 会话列表通知摘要）
 
 - **语音输入栏 QQ 化**：`ChatComposerState` 新增 `voiceMode`（可保存）；`ChatDetailMaterial` / `ChatDetailMiuix` 的普通模式左侧按钮为麦克风切换键，点击收起键盘进入语音模式：左侧变键盘图标、中间输入框变为「按住 说话」（按下变「松开 发送」），按住调用 startVoiceRecord、松手 stopVoiceRecord、手势取消 cancelVoiceRecord；右侧在语音模式固定显示加号；点击键盘图标切回文本输入并恢复键盘。

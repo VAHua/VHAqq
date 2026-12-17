@@ -332,6 +332,10 @@ fun ModernQQRoot(
                                 chatId = key.chatId,
                                 msgId = key.msgId,
                                 elementId = key.elementId,
+                                isVideo = key.isVideo,
+                                videoPath = key.videoPath,
+                                videoWidth = key.videoWidth,
+                                videoHeight = key.videoHeight,
                             )
                         }
                         entry<Route.ChatVideo>(swipeDismiss = swipeDismiss) { key ->

@@ -168,6 +168,13 @@
     <string name="chat_voice_release_to_send">松开 发送</string>
     <string name="chat_voice_switch">切换语音输入</string>
     <string name="chat_voice_switch_keyboard">切换键盘输入</string>
+    <string name="chat_voice_slide_cancel">取消</string>
+    <string name="chat_voice_slide_text">滑到这里 转文字</string>
+    <string name="chat_voice_release_cancel">松开 取消</string>
+    <string name="chat_voice_release_text">松开 转文字</string>
+    <string name="chat_voice_converting">正在转文字…</string>
+    <string name="chat_voice_to_text_sent">已转为文字发送</string>
+    <string name="chat_voice_to_text_fallback">转文字失败，已按语音发送</string>
     <string name="chat_image_edit_dialog_title">发送图片</string>
     <string name="chat_image_edit_dialog_summary">已选 %d 张图片，可先用 QQ 图片编辑器编辑后再发送</string>
     <string name="chat_image_edit_dialog_edit">编辑</string>

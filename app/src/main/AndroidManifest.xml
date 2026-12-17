@@ -4,6 +4,8 @@
 
     <!-- 后续步骤（Xposed 宿主注入 / 模块管理页面）可能用到；当前 UI 原型不需要联网 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 按住说话录音浮层的震动反馈（宿主 QQ 自身也声明了 VIBRATE）。 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
 

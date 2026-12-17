@@ -104,3 +104,11 @@
 - **返回动画**：旧式返回合成的预测性返回事件 progress 从 1 改为 0，利用 miuix NavDisplay 的 commit 过渡播放退出动画；避免瞬间跳到终点。
 - **去掉原生界面入口**：Profile 页删除「进入原生 QQ 页面」入口，避免用户切到原生 QQ 界面产生额外耗电与双份 UI；底层切换代码保留不启用。
 - **发布**：GitHub 源码仓库 `VAHua/VHAqq`，Release tag `21-0.9.5` 附带 APK；Xposed 仓库按 `Xposed-Modules-Repo/submission` 流程提交 `[submission] io.github.vahuaer.vahqq`。
+
+## 决策 13：按住说话 QQ 浮层 + 语音转文字 + 视频直接进入混合查看器（2026-12-17）
+
+- **背景**：用户要求按住说话交互与 QQ 截图一致（顶部波形气泡、底部取消 / 滑到这里 转文字 / 松开发送）并带震动反馈；直接点击聊天视频时无法像从图片查看器那样左右滑动切换。
+- **语音浮层与手势**：浮层由共享 `VoiceRecordOverlay.kt` 提供（Material/Miuix 两套页面都渲染同一个 Composable）；手势由 `rememberVoiceHoldModifier` 在输入栏「按住 说话」区域用 `positionInRoot` 换算到屏幕坐标，按底部固定 dp 布局（`VoiceOverlayMetrics`：底部条 104dp、胶囊行 112dp）划分取消 / 发送 / 转文字三区。震动走 `Vibrator`（Start 18ms / Zone 双脉冲 / Confirm 32ms），无权限或不可用时回退 `View.performHapticFeedback`；`AndroidManifest` 声明 `VIBRATE`。
+- **语音转文字**：不引入第三方识别服务，复用 QQ 内核已有的 `IKernelMsgService.translatePtt2Text(msgId, contact, msgElement, IOperateCallback)`（与 QQ 自带语音转文字同一链路）。因为该接口只接受已入库消息，流程为：按原链路发送语音 → 在 `getAioFirstViewLatestMsgs` 里按 md5 / 文件名定位刚发的 PTT → 调 `translatePtt2Text` → 轮询 `getMsgsByMsgId` 取 `PttElement.text` → 先发文字再 `recallMessage` 撤回原语音。转文字失败 / 不支持 / 超时保留原语音并返回码 1，绝不让语音丢失；`MessageSource.stopVoiceRecordAsText(): Int` 返回 2/1/0 供 UI Toast 提示。日志统一 `voice2text:`。
+- **直接点击视频可滑动**：扩展 `Route.ChatImage` 携带 `isVideo/videoPath/videoWidth/videoHeight`，`openVideoMessage` 不再直接推 `Route.ChatVideo`，而是推 `Route.ChatImage` 进入 `ChatImageScreen` 混合 `HorizontalPager` 并定位到该视频页；点视频页播放按钮再进 `Route.ChatVideo`。这样直接看视频与从图片滑到视频是同一条可左右滑动的浏览链路（快照缺该视频时 `ChatImageScreen` 会补入，并用气泡抽帧缩略图补齐空封面）。
+- **影响文件**：`ui/screen/chat/VoiceRecordOverlay.kt`（新增）、`ChatDetailScreen.kt`、`ChatDetailMaterial.kt`、`ChatDetailMiuix.kt`、`ChatImageScreen.kt`、`ui/navigation3/Routes.kt`、`ui/ModernQQRoot.kt`、`data/source/AppDataSources.kt`、`xposed/QqBridge.kt`、`AndroidManifest.xml`、`res/values/strings.xml`、`app/build.gradle.kts`、`META-INF/xposed/module.prop`。

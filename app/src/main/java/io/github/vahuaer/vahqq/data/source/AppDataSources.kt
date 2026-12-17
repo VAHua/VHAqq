@@ -168,6 +168,13 @@ interface MessageSource {
     /** 结束应用内录音并转码发送；返回 true 表示已开始发送（录音过短/失败返回 false）。阻塞，IO 线程调用。 */
     fun stopVoiceRecord(): Boolean = false
 
+    /**
+     * 结束应用内录音并尝试语音转文字（QQ 风格「滑到这里 转文字」）：
+     * 先按语音发送，成功转文字后撤回语音并发送文字；转文字失败则保留语音。
+     * 返回 2=已转为文字发送；1=转文字失败，已按语音发送；0=录音失败/过短。阻塞，IO 线程调用。
+     */
+    fun stopVoiceRecordAsText(): Int = 0
+
     /** 取消应用内录音并删除临时文件（离开页面/切换会话时调用）。 */
     fun cancelVoiceRecord(): Boolean = false
 

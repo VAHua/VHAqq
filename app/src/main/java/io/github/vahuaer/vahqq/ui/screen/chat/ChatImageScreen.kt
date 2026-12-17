@@ -164,22 +164,37 @@ fun ChatImageScreen(
     chatId: String = "",
     msgId: Long = 0L,
     elementId: Long = 0L,
+    isVideo: Boolean = false,
+    videoPath: String = "",
+    videoWidth: Int = 0,
+    videoHeight: Int = 0,
 ) {
     val navigator = LocalNavigator.current
-    var galleryItems by remember(imagePath, chatId, msgId, elementId) {
+    var galleryItems by remember(imagePath, chatId, msgId, elementId, isVideo, videoPath) {
         val base = ChatImageGallery.get(chatId).toMutableList()
-        if (base.none { it.matches(imagePath, msgId, elementId) }) {
+        val existingIndex = base.indexOfFirst { it.matches(imagePath, msgId, elementId) }
+        if (existingIndex >= 0 && isVideo) {
+            // 从视频气泡直接进入：快照里的视频封面可能是空的，用气泡已抽帧的缩略图/本地视频路径补齐。
+            val existing = base[existingIndex]
+            if (existing.isVideo && existing.imagePath.isBlank() && imagePath.isNotBlank()) {
+                base[existingIndex] = existing.copy(imagePath = imagePath)
+            }
+        } else if (existingIndex < 0) {
             val current = ChatGalleryImage(
                 imagePath = imagePath,
                 chatId = chatId,
                 msgId = msgId,
                 elementId = elementId,
+                width = videoWidth,
+                height = videoHeight,
+                isVideo = isVideo,
+                videoPath = videoPath,
             )
             if (base.isEmpty()) base.add(current) else base.add(0, current)
         }
         mutableStateOf(base.toList())
     }
-    val initialIndex = remember(imagePath, chatId, msgId, elementId) {
+    val initialIndex = remember(imagePath, chatId, msgId, elementId, isVideo, videoPath) {
         galleryItems.indexOfFirst { it.matches(imagePath, msgId, elementId) }.coerceAtLeast(0)
     }
     val pagerState = rememberPagerState(

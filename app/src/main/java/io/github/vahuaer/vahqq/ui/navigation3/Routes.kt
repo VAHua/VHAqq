@@ -109,6 +109,12 @@ sealed interface Route : NavKey, Parcelable {
         val msgId: Long = 0L,
         /** 图片元素 elementId（0=未知/示例数据）。 */
         val elementId: Long = 0L,
+        /** true=从视频气泡直接进入混合查看器并定位到该视频页（仍可左右滑动切换图片/视频）。 */
+        val isVideo: Boolean = false,
+        /** 视频本地路径（为空时由播放页按 chatId/msgId/elementId 拉在线 URL）。 */
+        val videoPath: String = "",
+        val videoWidth: Int = 0,
+        val videoHeight: Int = 0,
     ) : Route
 
     @Parcelize

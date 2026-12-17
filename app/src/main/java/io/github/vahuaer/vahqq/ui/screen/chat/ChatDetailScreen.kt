@@ -1572,15 +1572,30 @@ private fun ChatDetailContent(
             listOf(AtTarget(display = "@$name", uid = message.senderUid)),
         )
     }
-    // 语音：应用内 MediaRecorder，交互对齐 QQ「按住说话」：按下开始、松开发送；手势取消则丢弃。
+    // 语音：应用内 MediaRecorder，交互对齐 QQ「按住说话」：
+    // 按下开始录音并显示波形浮层，拖动到左侧「取消」/右侧「转文字」并震动提示，松手发送/取消/转文字。
     var voiceRecordRequesting by remember(chat.id) { mutableStateOf(false) }
     var voiceRecording by remember(chat.id) { mutableStateOf(false) }
     var voicePressHeld by remember(chat.id) { mutableStateOf(false) }
     var voicePressCancelled by remember(chat.id) { mutableStateOf(false) }
+    var voicePressTranscribe by remember(chat.id) { mutableStateOf(false) }
+    var voiceOverlayVisible by remember(chat.id) { mutableStateOf(false) }
+    var voiceZone by remember(chat.id) { mutableStateOf(VoiceHoldZone.Send) }
+    val showVoiceTranscribeResult: (Int) -> Unit = { code ->
+        val res = when (code) {
+            2 -> R.string.chat_voice_to_text_sent
+            1 -> R.string.chat_voice_to_text_fallback
+            else -> R.string.chat_voice_record_failed
+        }
+        android.widget.Toast.makeText(context, res, android.widget.Toast.LENGTH_SHORT).show()
+    }
     val onStartVoiceRecord: () -> Unit = {
         if (!voiceRecordRequesting && !voiceRecording) {
             voicePressHeld = true
             voicePressCancelled = false
+            voicePressTranscribe = false
+            voiceOverlayVisible = true
+            voiceZone = VoiceHoldZone.Send
             voiceRecordRequesting = true
             scope.launch {
                 val source = AppDataSources.messageSource
@@ -1595,20 +1610,28 @@ private fun ChatDetailContent(
                 if (ok) {
                     voiceRecording = true
                     if (!voicePressHeld) {
-                        // 录音启动还没返回用户就松手了：按松手结果立即结束（或取消）。
+                        // 录音启动还没返回用户就松手了：按松手结果立即结束（发送 / 取消 / 转文字）。
                         voiceRecording = false
+                        voiceOverlayVisible = false
                         val cancelled = voicePressCancelled
-                        val sent = withContext(Dispatchers.IO) {
-                            runCatching {
-                                if (cancelled) {
-                                    source?.cancelVoiceRecord()
-                                    false
-                                } else {
-                                    source?.stopVoiceRecord() ?: false
+                        val transcribe = voicePressTranscribe
+                        if (cancelled) {
+                            withContext(Dispatchers.IO) {
+                                runCatching { source?.cancelVoiceRecord() }
+                            }
+                        } else if (transcribe) {
+                            val code = withContext(Dispatchers.IO) {
+                                runCatching { source?.stopVoiceRecordAsText() }.getOrNull() ?: 0
+                            }
+                            showVoiceTranscribeResult(code)
+                        } else {
+                            val sent = if (source == null) {
+                                false
+                            } else {
+                                withContext(Dispatchers.IO) {
+                                    runCatching { source.stopVoiceRecord() }.getOrNull() ?: false
                                 }
-                            }.getOrNull() ?: false
-                        }
-                        if (!cancelled) {
+                            }
                             android.widget.Toast.makeText(
                                 context,
                                 if (sent) R.string.chat_voice_record_sending else R.string.chat_voice_record_failed,
@@ -1617,6 +1640,7 @@ private fun ChatDetailContent(
                         }
                     }
                 } else {
+                    voiceOverlayVisible = false
                     android.widget.Toast.makeText(
                         context,
                         R.string.chat_voice_record_unavailable,
@@ -1628,6 +1652,8 @@ private fun ChatDetailContent(
     }
     val onEndVoiceRecord: () -> Unit = {
         voicePressHeld = false
+        voiceOverlayVisible = false
+        voiceZone = VoiceHoldZone.Send
         if (voiceRecording && !voiceRecordRequesting) {
             voiceRecording = false
             val source = AppDataSources.messageSource
@@ -1649,6 +1675,8 @@ private fun ChatDetailContent(
     }
     val onCancelVoiceRecord: () -> Unit = {
         voicePressHeld = false
+        voiceOverlayVisible = false
+        voiceZone = VoiceHoldZone.Send
         voicePressCancelled = true
         if (voiceRecording && !voiceRecordRequesting) {
             voiceRecording = false
@@ -1659,6 +1687,44 @@ private fun ChatDetailContent(
                 }
             }
         }
+    }
+    val onTranscribeVoiceRecord: () -> Unit = {
+        voicePressHeld = false
+        voiceOverlayVisible = false
+        voiceZone = VoiceHoldZone.Send
+        voicePressTranscribe = true
+        if (voiceRecording && !voiceRecordRequesting) {
+            voiceRecording = false
+            val source = AppDataSources.messageSource
+            scope.launch {
+                android.widget.Toast.makeText(
+                    context,
+                    R.string.chat_voice_converting,
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                val code = if (source == null) {
+                    0
+                } else {
+                    withContext(Dispatchers.IO) {
+                        runCatching { source.stopVoiceRecordAsText() }.getOrNull() ?: 0
+                    }
+                }
+                showVoiceTranscribeResult(code)
+                if (code == 2) {
+                    // 转文字后桥接已发文字并撤回原语音：延迟一点刷新当前消息列表。
+                    delay(300)
+                    val reloaded = withContext(Dispatchers.IO) {
+                        AppDataSources.messageSource?.loadMessages(chat.id)
+                    }
+                    if (reloaded != null) {
+                        baseMessages = reloaded
+                    }
+                }
+            }
+        }
+    }
+    val onVoiceZoneChange: (VoiceHoldZone) -> Unit = { zone ->
+        voiceZone = zone
     }
     // 表情包详情发送：走 MarketFace 接口（bridge 失败时内部回退图片表情），Toast 反馈。
     val onSendStickerPackEmoji: (packId: String, eId: String) -> Unit = { packId, eId ->
@@ -1866,6 +1932,10 @@ private fun ChatDetailContent(
             onStartVoiceRecord = onStartVoiceRecord,
             onEndVoiceRecord = onEndVoiceRecord,
             onCancelVoiceRecord = onCancelVoiceRecord,
+            onTranscribeVoiceRecord = onTranscribeVoiceRecord,
+            onVoiceZoneChange = onVoiceZoneChange,
+            voiceOverlayVisible = voiceOverlayVisible,
+            voiceZone = voiceZone,
             initialMessagesLoaded = initialMessagesLoaded,
             replyTarget = replyTarget,
             onReplyRequest = { replyTarget = it },
@@ -1923,6 +1993,10 @@ private fun ChatDetailContent(
             onStartVoiceRecord = onStartVoiceRecord,
             onEndVoiceRecord = onEndVoiceRecord,
             onCancelVoiceRecord = onCancelVoiceRecord,
+            onTranscribeVoiceRecord = onTranscribeVoiceRecord,
+            onVoiceZoneChange = onVoiceZoneChange,
+            voiceOverlayVisible = voiceOverlayVisible,
+            voiceZone = voiceZone,
             initialMessagesLoaded = initialMessagesLoaded,
             replyTarget = replyTarget,
             onReplyRequest = { replyTarget = it },

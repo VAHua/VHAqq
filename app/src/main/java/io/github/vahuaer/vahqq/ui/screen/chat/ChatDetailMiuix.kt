@@ -282,6 +282,10 @@ internal fun ChatDetailMiuix(
     onStartVoiceRecord: () -> Unit = {},
     onEndVoiceRecord: () -> Unit = {},
     onCancelVoiceRecord: () -> Unit = {},
+    onTranscribeVoiceRecord: () -> Unit = {},
+    onVoiceZoneChange: (VoiceHoldZone) -> Unit = {},
+    voiceOverlayVisible: Boolean = false,
+    voiceZone: VoiceHoldZone = VoiceHoldZone.Send,
     initialMessagesLoaded: Boolean = true,
     imeController: ChatImeController,
 ) {
@@ -840,6 +844,8 @@ internal fun ChatDetailMiuix(
                     onStartVoiceRecord = onStartVoiceRecord,
                     onEndVoiceRecord = onEndVoiceRecord,
                     onCancelVoiceRecord = onCancelVoiceRecord,
+                    onTranscribeVoiceRecord = onTranscribeVoiceRecord,
+                    onVoiceZoneChange = onVoiceZoneChange,
                 )
                 // 表情面板：输入栏下方的“键盘位”面板。
                 AnimatedVisibility(
@@ -901,6 +907,8 @@ internal fun ChatDetailMiuix(
     }
     }
     }
+    // 按住说话录音浮层：覆盖页面内容（位于长按菜单宿主之下，不抢指针手势）。
+    VoiceRecordOverlay(visible = voiceOverlayVisible, zone = voiceZone)
     // 长按菜单宿主：页面内容层最后渲染（不被顶栏/输入栏裁剪，返回优先级在页面处理器之后）。
     GlassMenuHost(glassMenu)
     }
@@ -2194,6 +2202,8 @@ private fun ChatInputBarMiuix(
     onStartVoiceRecord: () -> Unit = {},
     onEndVoiceRecord: () -> Unit = {},
     onCancelVoiceRecord: () -> Unit = {},
+    onTranscribeVoiceRecord: () -> Unit = {},
+    onVoiceZoneChange: (VoiceHoldZone) -> Unit = {},
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -2201,6 +2211,25 @@ private fun ChatInputBarMiuix(
     val attachOpen = composer.panel == ChatPanel.Attach
     val emojiOpen = composer.panel == ChatPanel.Emoji
     var voicePressed by remember { mutableStateOf(false) }
+    val voiceHoldModifier = rememberVoiceHoldModifier(
+        onStart = {
+            voicePressed = true
+            onStartVoiceRecord()
+        },
+        onZoneChange = onVoiceZoneChange,
+        onRelease = { zone ->
+            voicePressed = false
+            when (zone) {
+                VoiceHoldZone.Cancel -> onCancelVoiceRecord()
+                VoiceHoldZone.Text -> onTranscribeVoiceRecord()
+                VoiceHoldZone.Send -> onEndVoiceRecord()
+            }
+        },
+        onCancelled = {
+            voicePressed = false
+            onCancelVoiceRecord()
+        },
+    )
     val onToggleVoiceMode = {
         if (composer.voiceMode) {
             composer.setVoiceInputMode(false)
@@ -2271,16 +2300,7 @@ private fun ChatInputBarMiuix(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                voicePressed = true
-                                onStartVoiceRecord()
-                                val up = waitForUpOrCancellation()
-                                voicePressed = false
-                                if (up != null) onEndVoiceRecord() else onCancelVoiceRecord()
-                            }
-                        },
+                        .then(voiceHoldModifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
