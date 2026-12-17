@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -95,6 +96,8 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -2198,6 +2201,18 @@ private fun ChatInputBarMiuix(
     val attachOpen = composer.panel == ChatPanel.Attach
     val emojiOpen = composer.panel == ChatPanel.Emoji
     var voicePressed by remember { mutableStateOf(false) }
+    val onToggleVoiceMode = {
+        if (composer.voiceMode) {
+            composer.setVoiceInputMode(false)
+            runCatching { inputFocusRequester?.requestFocus() }
+            imeController.requestShow("voice-mode-exit")
+        } else {
+            composer.setVoiceInputMode(true)
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            imeController.hideIme("voice-mode")
+        }
+    }
     // 固定行高：按布局行数决定输入框高度（1/2/3/4 行各自固定），不随中英文字形高度变化。
     var lineCount by remember { mutableStateOf(1) }
     val submit: () -> Unit = {
@@ -2216,28 +2231,21 @@ private fun ChatInputBarMiuix(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // 左侧：语音按钮（QQ 同款「按住说话，松开发送」；手势取消则丢弃录音）。
+        // 左侧按钮：QQ 风格语音输入切换（普通模式麦克风；语音模式键盘切回）。
         Box(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
-                        voicePressed = true
-                        onStartVoiceRecord()
-                        val up = waitForUpOrCancellation()
-                        voicePressed = false
-                        if (up != null) onEndVoiceRecord() else onCancelVoiceRecord()
-                    }
-                },
+                .clickable(onClick = onToggleVoiceMode),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = MiuixIcons.Mic,
-                contentDescription = stringResource(R.string.chat_voice),
-                tint = if (voicePressed) androidx.compose.ui.graphics.Color(0xFFD32F2F) else colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(22.dp),
+                imageVector = if (composer.voiceMode) Icons.Filled.Keyboard else Icons.Filled.Mic,
+                contentDescription = stringResource(
+                    if (composer.voiceMode) R.string.chat_voice_switch_keyboard else R.string.chat_voice_switch,
+                ),
+                tint = colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.size(24.dp),
             )
         }
         Row(
@@ -2255,10 +2263,38 @@ private fun ChatInputBarMiuix(
                 }
                 .clip(RoundedCornerShape(22.dp))
                 .background(colorScheme.surfaceContainerHigh)
-                .padding(start = 14.dp, end = 2.dp),
+                .padding(start = if (composer.voiceMode) 0.dp else 14.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicTextField(
+            if (composer.voiceMode) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                voicePressed = true
+                                onStartVoiceRecord()
+                                val up = waitForUpOrCancellation()
+                                voicePressed = false
+                                if (up != null) onEndVoiceRecord() else onCancelVoiceRecord()
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (voicePressed) R.string.chat_voice_release_to_send
+                            else R.string.chat_voice_hold_to_talk,
+                        ),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (voicePressed) colorScheme.primary else colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            } else BasicTextField(
                 value = composer.text,
                 onValueChange = { newValue ->
                     // 输入 @ 唤起成员面板前先收起键盘（同 Material 版本）。
@@ -2342,7 +2378,7 @@ private fun ChatInputBarMiuix(
                     modifier = Modifier.size(24.dp),
                 )
             }
-            composer.text.isEmpty() -> Box(
+            composer.text.isEmpty() || composer.voiceMode -> Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)

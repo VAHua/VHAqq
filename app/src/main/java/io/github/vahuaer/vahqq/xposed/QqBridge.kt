@@ -4246,6 +4246,102 @@ internal object QqBridge {
         memberCount = 0,
     )
 
+    // ---- 会话列表预览兜底：最近会话 abstractContent 为空（如只有入群/水花等系统通知）时 ----
+    // QQ 的 RecentContact 对这类会话常常不给摘要，导致列表显示「[无消息]」。后台用内核取该会话
+    // 最新一条消息生成摘要并缓存，完成后刷新会话列表。
+    private val emptyAbstractPreviewCache = ConcurrentHashMap<String, String>()
+    private val emptyAbstractPreviewAttemptAt = ConcurrentHashMap<String, Long>()
+    private val emptyAbstractPreviewExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "modernqq-preview").apply { isDaemon = true }
+        }
+
+    private fun chatListPreviewOf(message: ChatMessage, isGroup: Boolean): String {
+        val body = when (message.type) {
+            ChatMessageType.IMAGE -> if (message.isEmojiImage) "[表情]" else "[图片]"
+            ChatMessageType.VIDEO -> "[视频]"
+            ChatMessageType.VOICE -> "[语音]"
+            ChatMessageType.FILE -> message.content.ifBlank { "[文件]" }
+            ChatMessageType.RED_PACKET -> "[红包]"
+            ChatMessageType.CHAT_RECORD -> message.chatRecordTitle.ifBlank { "[聊天记录]" }
+            ChatMessageType.ARK -> message.arkTitle.ifBlank {
+                message.arkPrompt.ifBlank { message.content.ifBlank { "[卡片]" } }
+            }
+            ChatMessageType.CALL -> if (message.callVideo) "视频通话" else "语音通话"
+            else -> message.content.ifBlank { "[消息]" }
+        }.replace('\n', ' ').trim()
+        if (body.isBlank()) return ""
+        val prefix = if (isGroup && !message.isMe && message.senderName.isNotBlank()) {
+            "${message.senderName}: "
+        } else {
+            ""
+        }
+        return (prefix + body).take(100)
+    }
+
+    /** 轻量取一个会话最新一条消息（不初始化/推进 olderStates 聊天分页游标）。 */
+    private fun fetchLatestPreviewMessage(chatId: String): ChatMessage? {
+        if (!isHost || !ensureServices()) return null
+        val contact = contacts[chatId] ?: return null
+        val service = msgService ?: return null
+        val cl = hostClassLoader() ?: return null
+        return try {
+            val callbackClass = Class.forName(
+                "com.tencent.qqnt.kernel.nativeinterface.IGetAioFirstViewLatestMsgCallback",
+                false,
+                cl,
+            )
+            val latch = CountDownLatch(1)
+            var records: List<Any?> = emptyList()
+            val callback = Proxy.newProxyInstance(cl, arrayOf(callbackClass)) { _, method, args ->
+                if (method.name == "onResult" && args != null && args.size >= 3) {
+                    @Suppress("UNCHECKED_CAST")
+                    records = (args[2] as? List<Any?>) ?: emptyList()
+                    latch.countDown()
+                }
+                null
+            }
+            val method = service.javaClass.methods.firstOrNull {
+                it.name == "getAioFirstViewLatestMsgs" && it.parameterCount == 3
+            } ?: return null
+            method.invoke(service, contact, 5, callback)
+            latch.await(2_500L, TimeUnit.MILLISECONDS)
+            records.mapNotNull { record -> record?.let { runCatching { mapMsgRecord(chatId, it) }.getOrNull() } }
+                .sortedWith(compareBy({ it.timeMillis }, { it.sortTime }))
+                .lastOrNull()
+                ?.message
+        } catch (t: Throwable) {
+            Log.w(TAG, "previewFetch: failed chat=$chatId ${t.javaClass.simpleName} ${t.message}")
+            null
+        }
+    }
+
+    private fun scheduleEmptyAbstractPreviewFetch(chatId: String, isGroup: Boolean) {
+        val now = System.currentTimeMillis()
+        val last = emptyAbstractPreviewAttemptAt[chatId]
+        if (last != null && now - last < 15_000L) return
+        if (emptyAbstractPreviewAttemptAt.size > 300) emptyAbstractPreviewAttemptAt.clear()
+        emptyAbstractPreviewAttemptAt[chatId] = now
+        runCatching {
+            emptyAbstractPreviewExecutor.execute {
+                runCatching {
+                    val preview = fetchLatestPreviewMessage(chatId)
+                        ?.let { chatListPreviewOf(it, isGroup) }
+                        .orEmpty()
+                    if (preview.isNotBlank()) {
+                        emptyAbstractPreviewCache[chatId] = preview
+                        scheduleLiveChatsRefresh()
+                        Log.i(TAG, "previewFetch: chat=$chatId preview=${preview.take(40)}")
+                    }
+                }.onFailure {
+                    Log.w(TAG, "previewFetch: worker failed chat=$chatId ${it.javaClass.simpleName} ${it.message}")
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "previewFetch: schedule failed chat=$chatId ${it.javaClass.simpleName} ${it.message}")
+        }
+    }
+
     private fun mapRecentContact(
         info: Any,
         groupMuteMasks: Map<Long, Boolean> = emptyMap(),
@@ -4291,15 +4387,24 @@ internal object QqBridge {
                 ?: if (peerUin > 0L) "QQ用户($peerUin)" else "会话"
         }
 
+        val chatId = when {
+            isTroopAssistant -> "tim_troop_assistant"
+            else -> "tim_${chatType}_${if (peerUid.isNotBlank()) peerUid else peerUin.toString()}"
+        }
         val abstract = invokeGetter(info, "getAbstractContent") as? List<*>
         val lastContent = abstract.orEmpty().lastOrNull()?.let { element ->
             (invokeGetter(element, "getContent") as? String)?.takeIf { it.isNotBlank() }
         }
         val senderName = sendRemarkSafe(info, sendMemberName, sendNickName)
         val summaryPrefix = if (isGroup && !senderName.isNullOrBlank()) "$senderName: " else ""
+        // abstract 为空（常见于只有灰条/系统通知的会话）：用后台取回的最新消息摘要兜底，避免显示 [无消息]。
+        if (lastContent.isNullOrBlank() && !isTroopAssistant) {
+            scheduleEmptyAbstractPreviewFetch(chatId, isGroup)
+        }
+        val fallbackPreview = if (lastContent.isNullOrBlank()) emptyAbstractPreviewCache[chatId].orEmpty() else ""
         val lastMessage = buildString {
             append(summaryPrefix)
-            append(lastContent ?: "")
+            append(lastContent ?: fallbackPreview)
         }.ifBlank { if (isTroopAssistant) "点击查看收进群助手的群消息" else "[无消息]" }
 
         val draftFlag = (invokeGetter(info, "getDraftFlag") as? Number)?.toInt() ?: 0
@@ -4355,10 +4460,6 @@ internal object QqBridge {
         }
         val online = invokeGetter(info, "getIsOnlineMsg") as? Boolean ?: false
 
-        val chatId = when {
-            isTroopAssistant -> "tim_troop_assistant"
-            else -> "tim_${chatType}_${if (peerUid.isNotBlank()) peerUid else peerUin.toString()}"
-        }
         val previewTagInfo = if (isTroopAssistant || dataLineKind != 0) {
             PreviewTagResult(null)
         } else {

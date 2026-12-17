@@ -164,6 +164,10 @@
     <string name="chat_voice_record_in_progress">请稍候，正在处理录音…</string>
     <string name="chat_voice_record_sending">已发送语音</string>
     <string name="chat_voice_record_failed">录音失败或时间太短（请按住说话至少 1 秒后松开）</string>
+    <string name="chat_voice_hold_to_talk">按住 说话</string>
+    <string name="chat_voice_release_to_send">松开 发送</string>
+    <string name="chat_voice_switch">切换语音输入</string>
+    <string name="chat_voice_switch_keyboard">切换键盘输入</string>
     <string name="chat_image_edit_dialog_title">发送图片</string>
     <string name="chat_image_edit_dialog_summary">已选 %d 张图片，可先用 QQ 图片编辑器编辑后再发送</string>
     <string name="chat_image_edit_dialog_edit">编辑</string>

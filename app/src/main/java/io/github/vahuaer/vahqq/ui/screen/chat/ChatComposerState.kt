@@ -45,6 +45,18 @@ internal class ChatComposerState(
     var atPickerOpen: Boolean by mutableStateOf(false)
         private set
 
+    /** 是否处于 QQ 风格语音输入模式（左侧变键盘图标，中间显示「按住 说话」）。 */
+    var voiceMode: Boolean by mutableStateOf(false)
+        private set
+
+    fun setVoiceInputMode(value: Boolean) {
+        voiceMode = value
+        if (value) {
+            panel = ChatPanel.None
+            atPickerOpen = false
+        }
+    }
+
     val isPanelOpen: Boolean
         get() = panel != ChatPanel.None
 
@@ -150,7 +162,7 @@ internal fun rememberChatComposerState(): ChatComposerState = rememberSaveable(s
 
 private val ChatComposerStateSaver = listSaver<ChatComposerState, String>(
     save = { state ->
-        listOf(state.text, state.panel.name, state.attachHintVisible.toString())
+        listOf(state.text, state.panel.name, state.attachHintVisible.toString(), state.voiceMode.toString())
     },
     restore = { values ->
         ChatComposerState(
@@ -158,6 +170,8 @@ private val ChatComposerStateSaver = listSaver<ChatComposerState, String>(
             panel = runCatching { ChatPanel.valueOf(values.getOrElse(1) { ChatPanel.None.name }) }
                 .getOrDefault(ChatPanel.None),
             attachHintVisible = values.getOrElse(2) { "true" }.toBoolean(),
-        )
+        ).apply {
+            setVoiceInputMode(values.getOrElse(3) { "false" }.toBoolean())
+        }
     },
 )

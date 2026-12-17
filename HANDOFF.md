@@ -1,3 +1,9 @@
+### 2026-12-17 VHAqq 0.9.9（QQ 风格语音输入栏 / 会话列表通知摘要）
+
+- **语音输入栏 QQ 化**：`ChatComposerState` 新增 `voiceMode`（可保存）；`ChatDetailMaterial` / `ChatDetailMiuix` 的普通模式左侧按钮为麦克风切换键，点击收起键盘进入语音模式：左侧变键盘图标、中间输入框变为「按住 说话」（按下变「松开 发送」），按住调用 startVoiceRecord、松手 stopVoiceRecord、手势取消 cancelVoiceRecord；右侧在语音模式固定显示加号；点击键盘图标切回文本输入并恢复键盘。
+- **会话列表「[无消息]」修复**：`QqBridge.mapRecentContact` 发现 `abstractContent` 为空（灰条/系统通知会话常见）时，调用 `scheduleEmptyAbstractPreviewFetch(chatId, isGroup)`：后台用 `getAioFirstViewLatestMsgs(contact, 5, cb)` 取最新消息（不触碰 `olderStates` 分页游标），经 `chatListPreviewOf` 生成摘要（图片/视频/语音/文件/卡片/灰条等），缓存到 `emptyAbstractPreviewCache` 并 `scheduleLiveChatsRefresh()` 刷新列表；15s 节流；日志 `previewFetch: chat=... preview=...`。
+- 版本 bump：versionCode 25 / versionName 0.9.9，`module.prop` 同步；新 release tag `25-0.9.9`。
+
 ### 2026-12-17 VHAqq 0.9.8（历史图片/视频完整列表）
 
 - **历史加载修复**：`QqBridge.loadAllChatImages` 改为直接复用聊天页「加载更早消息」的 `loadMessages(chatId, 100)` + 循环 `loadOlderMessages(chatId, 100)` 链路（8s / 80 步上限，按 older.size 不再增长/nextSeq=0 结束），收集全部非表情图片与视频消息；日志 `loadAllChatImages(...): total= images= videos= steps= olderSize=`。

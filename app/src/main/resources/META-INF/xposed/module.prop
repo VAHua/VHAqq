@@ -1,7 +1,7 @@
 id=io.github.vahuaer.vahqq
 name=VHAqq
-version=0.9.8
-versionCode=24
+version=0.9.9
+versionCode=25
 author=VAHua (原作者 HaperWu)
 description=基于 HaperWu/ModernQQ 的 VHAqq 修改版：Jetpack Compose UI 接管 QQ，修复重复推送、图片查看器、相册编辑、应用内语音与返回手势等问题。
 minApiVersion=101
